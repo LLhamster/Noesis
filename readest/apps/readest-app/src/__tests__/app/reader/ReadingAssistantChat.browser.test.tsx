@@ -1,6 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import ReadingQuoteReturn from '@/app/reader/components/ReadingQuoteReturn';
+import { eventDispatcher } from '@/utils/event';
 import ReadingAssistantChat from '@/app/reader/components/notebook/ReadingAssistantChat';
 import '@/styles/globals.css';
 
@@ -136,6 +138,8 @@ it.each(
     .getByLabelText('Ask about this book')
     .closest('form')!
     .getBoundingClientRect();
+  expect(send.width).toBe(36);
+  expect(send.height).toBe(36);
   expect(mode.top).toBeGreaterThanOrEqual(input.bottom);
   expect(Math.abs(mode.bottom - send.bottom)).toBeLessThanOrEqual(1);
   expect(composer.bottom - send.bottom).toBeLessThan(16);
@@ -152,4 +156,46 @@ it.each(
   }
   expect(input.top).toBeGreaterThanOrEqual(panel.getBoundingClientRect().top);
   expect(input.bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom);
+});
+
+it.each(
+  cases,
+)('places the return prompt at the reading-page bottom at $width px / $theme / eink=$eink / $dir', async ({
+  width,
+  theme,
+  eink,
+  dir,
+}) => {
+  await page.viewport(width, 844);
+  document.documentElement.dataset['theme'] = theme;
+  document.documentElement.dataset['eink'] = String(eink);
+  render(
+    <div
+      data-testid='reading-frame'
+      dir={dir}
+      className='relative bg-base-100'
+      style={{ height: 600, width: width - 24, margin: 12 }}
+    >
+      <ReadingQuoteReturn bookKey='book' gridInsets={{ top: 0, bottom: 24, left: 12, right: 12 }} />
+    </div>,
+  );
+  await act(async () => {
+    await eventDispatcher.dispatch('reading-quote-return:book', 'original-cfi');
+  });
+  const button = screen.getByRole('button', { name: 'Return to reading position' });
+  const frame = screen.getByTestId('reading-frame').getBoundingClientRect();
+  const prompt = button.closest('.eink-bordered')!;
+  const rect = prompt.getBoundingClientRect();
+  expect(frame.bottom - rect.bottom).toBe(36);
+  expect(rect.left).toBeGreaterThanOrEqual(frame.left + 24);
+  expect(rect.right).toBeLessThanOrEqual(frame.right - 24);
+  if (eink) expect(getComputedStyle(prompt).borderTopWidth).toBe('1px');
+  if (width === 390 && theme === 'light' && !eink && dir === 'ltr') {
+    await page.screenshot({
+      element: screen.getByTestId('reading-frame'),
+      path: '../../../../.next/reading-quote-return.png',
+    });
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Dismiss return to reading position' }));
+  expect(screen.queryByRole('button', { name: 'Return to reading position' })).toBeNull();
 });

@@ -32,6 +32,10 @@ vi.mock('@/store/readerStore', () => ({
           })),
         },
         renderer: {
+          get primaryIndex() {
+            return renderedIndex;
+          },
+          page: 0,
           goTo: navigateMock,
           getContents: () => [{ index: renderedIndex, doc: chapterDocument }],
         },
@@ -86,6 +90,7 @@ vi.mock('@/services/readingAssistant/userState', () => ({
 
 import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import { useNotebookStore } from '@/store/notebookStore';
+import ReadingQuoteReturn from '@/app/reader/components/ReadingQuoteReturn';
 import ReadingAssistantChat from '@/app/reader/components/notebook/ReadingAssistantChat';
 import {
   askReadingAssistant,
@@ -131,7 +136,13 @@ describe('Reading Assistant reader panel', () => {
     await waitFor(() => expect(getReadingConversation).toHaveBeenCalled());
   });
 
-  it('highlights an exact historical quotation and removes it when the panel unmounts', async () => {
+  it('highlights a same-page quotation without a return prompt and removes the mark on unmount', async () => {
+    render(
+      <ReadingQuoteReturn
+        bookKey='local-book'
+        gridInsets={{ top: 0, bottom: 0, left: 0, right: 0 }}
+      />,
+    );
     const clear = vi.fn();
     vi.mocked(showDismissibleHighlight).mockResolvedValueOnce(clear);
     vi.mocked(getReadingConversation).mockResolvedValueOnce({
@@ -153,6 +164,7 @@ describe('Reading Assistant reader panel', () => {
     const panel = render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open quoted passage' }));
     await waitFor(() => expect(showDismissibleHighlight).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Return to reading position' })).toBeNull();
     panel.unmount();
     expect(clear).toHaveBeenCalled();
   });
@@ -236,6 +248,12 @@ describe('Reading Assistant reader panel', () => {
   });
 
   it('opens a historical quote and returns to the previous reading position', async () => {
+    render(
+      <ReadingQuoteReturn
+        bookKey='local-book'
+        gridInsets={{ top: 0, bottom: 0, left: 0, right: 0 }}
+      />,
+    );
     vi.mocked(getReadingConversation).mockResolvedValueOnce({
       before: null,
       turns: [
@@ -520,6 +538,7 @@ describe('Reading Assistant reader panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Updated thought')).toBeTruthy();
     expect(updateReadingAssistantAnnotation).toHaveBeenCalledWith(99, 'Updated thought');
+    expect(screen.queryByRole('button', { name: 'Return to reading position' })).toBeNull();
     panel.unmount();
 
     const reopened = render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);

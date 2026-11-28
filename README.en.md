@@ -11,7 +11,7 @@
 <p>
   <a href="#quick-start">Quick start</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="reading_assistant/VERSION">v0.3.9</a>
+  <a href="reading_assistant/VERSION">v0.3.10</a>
 </p>
 
 </div>
@@ -101,11 +101,11 @@ Noesis maintains the client and backend in a single Git repository.
 
 | Area | Status |
 | :--- | :--- |
-| Current integration version | `v0.3.9`, with dismissible quote highlights and mode/send controls inside the composer |
-| Code verification | All 14,576 client tests and 19 browser tests passed; TypeScript and lint passed. Backend baseline: v0.3.6. |
+| Current integration version | `v0.3.10`, with a dismissible 20-second return prompt at the reading-page bottom and smaller send controls |
+| Code verification | All 14,578 client tests and 35 browser tests passed; TypeScript and lint passed. Backend baseline: v0.3.6. |
 | End-to-end acceptance | Model transport streaming/cancellation and reopened-EPUB quote navigation were verified automatically. macOS UI, complete quick/deep flows, Google Drive, and two-device acceptance remain pending. |
 
-[Version marker](reading_assistant/VERSION) · [v0.3.9 delivery and verification record (Chinese)](readest/docs/reading-assistant/v0.3.9.md)
+[Version marker](reading_assistant/VERSION) · [v0.3.10 delivery and verification record (Chinese)](readest/docs/reading-assistant/v0.3.10.md)
 
 ## Credits and license
 

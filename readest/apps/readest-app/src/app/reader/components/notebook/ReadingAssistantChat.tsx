@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { ArrowUpIcon, SquareIcon } from 'lucide-react';
 import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import { useTranslation } from '@/hooks/useTranslation';
+import { eventDispatcher } from '@/utils/event';
 import { useNotebookStore } from '@/store/notebookStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { useReaderStore } from '@/store/readerStore';
@@ -10,6 +11,7 @@ import { useBookDataStore } from '@/store/bookDataStore';
 import {
   captureReadingQuote,
   navigateReadingPosition,
+  getReadingPageKey,
   openReadingQuote,
 } from '@/services/readingAssistant/quoteNavigation';
 import {
@@ -81,7 +83,6 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
     quoteHighlightCleanup.current?.();
     quoteHighlightCleanup.current = null;
   };
-  const [returnPosition, setReturnPosition] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState(getReadingAnswerMode);
   const [selectedText, setSelectedText] = useState(() => getReadingAssistantSelection(bookKey));
@@ -335,9 +336,11 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
     const id = activeConversation.current;
     const view = getView(bookKey);
     const origin = view?.lastLocation?.cfi ?? progress?.location;
+    const originPage = view ? getReadingPageKey(view) : null;
     setQuoteNavigationBusy(true);
     setQuoteNotice('');
     try {
+      await eventDispatcher.dispatch(`reading-quote-return:${bookKey}`, null);
       const result = await openReadingQuote(view, turn, getBookData(bookKey)?.book?.hash);
       if (result === 'unavailable') {
         if (view && origin) await navigateReadingPosition(view, origin).catch(() => {});
@@ -352,26 +355,17 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
         }
         quoteHighlightCleanup.current = cleanup;
       }
-      setReturnPosition(origin ?? null);
+      if (
+        view &&
+        origin &&
+        originPage !== getReadingPageKey(view) &&
+        activeConversation.current === id
+      ) {
+        await eventDispatcher.dispatch(`reading-quote-return:${bookKey}`, origin);
+      }
       if (result === 'chapter') {
         setQuoteNotice(_('Opened the chapter. The exact passage could not be located.'));
       }
-    } finally {
-      setQuoteNavigationBusy(false);
-    }
-  };
-
-  const returnToReading = async () => {
-    const view = getView(bookKey);
-    if (!view || !returnPosition || quoteNavigationBusy) return;
-    clearQuoteHighlight();
-    setQuoteNavigationBusy(true);
-    try {
-      await navigateReadingPosition(view, returnPosition);
-      setReturnPosition(null);
-      setQuoteNotice('');
-    } catch {
-      setQuoteNotice(_('Could not return to the previous reading position.'));
     } finally {
       setQuoteNavigationBusy(false);
     }
@@ -553,16 +547,6 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
           {_('Load earlier messages')}
         </button>
       )}
-      {returnPosition && (
-        <button
-          type='button'
-          className='btn btn-sm eink-bordered'
-          disabled={quoteNavigationBusy}
-          onClick={() => void returnToReading()}
-        >
-          {_('Return to reading position')}
-        </button>
-      )}
       {quoteNotice && (
         <p role='status' className='text-sm'>
           {quoteNotice}
@@ -689,7 +673,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
         <div className='mt-1 flex items-center justify-end gap-2'>
           <select
             aria-label={_('Answer mode')}
-            className='select select-sm h-11 w-auto max-w-32 border-0 bg-transparent focus:outline-none'
+            className='select select-sm h-9 w-auto max-w-32 border-0 bg-transparent focus:outline-none'
             value={mode}
             onChange={(event) => {
               const next = event.target.value === 'quick' ? 'quick' : 'deep';
@@ -705,7 +689,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
               type='button'
               aria-label={_('Stop generating')}
               title={_('Stop generating')}
-              className='btn btn-circle btn-contrast size-11 shrink-0'
+              className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
               disabled={stopping || currentGeneration.stage === 'connecting'}
               onClick={() => void stopGeneration(currentGeneration.requestId)}
             >
@@ -716,10 +700,10 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
               type='submit'
               aria-label={_('Ask Reading Assistant')}
               title={_('Ask Reading Assistant')}
-              className='btn btn-circle btn-contrast size-11 shrink-0'
+              className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
               disabled={busy || loadingHistory || !conversationId || !question.trim()}
             >
-              <ArrowUpIcon className='size-5' aria-hidden='true' />
+              <ArrowUpIcon className='size-4' aria-hidden='true' />
             </button>
           )}
         </div>

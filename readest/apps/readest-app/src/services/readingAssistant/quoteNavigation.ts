@@ -6,6 +6,9 @@ export interface ReadingQuoteLocation {
   bookFingerprint?: string | null;
 }
 
+export const getReadingPageKey = (view: FoliateView): string =>
+  `${view.renderer.primaryIndex}:${view.renderer.page}`;
+
 const normalizeText = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 export const captureReadingQuote = (view: FoliateView | null) => {

@@ -1,15 +1,25 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { page } from 'vitest/browser';
+import { createElement } from 'react';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import ReadingQuoteReturn from '@/app/reader/components/ReadingQuoteReturn';
+import { eventDispatcher } from '@/utils/event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import { DocumentLoader } from '@/libs/document';
 import type { FoliateView } from '@/types/view';
 import {
   navigateReadingPosition,
+  getReadingPageKey,
   openReadingQuote,
 } from '@/services/readingAssistant/quoteNavigation';
 
 const EPUB_URL = new URL('../../fixtures/data/sample-alice.epub', import.meta.url).href;
 let view: FoliateView;
+vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (text: string) => text }));
+vi.mock('@/store/readerStore', () => ({
+  useReaderStore: (select: (state: { getView: () => FoliateView }) => unknown) =>
+    select({ getView: () => view }),
+}));
 
 const openBook = async () => {
   const bytes = await (await fetch(EPUB_URL)).arrayBuffer();
@@ -45,6 +55,7 @@ const savedQuote = async () => {
 
 beforeEach(openBook);
 afterEach(() => {
+  cleanup();
   view?.close();
   view?.remove();
 });
@@ -56,8 +67,12 @@ it('restores a saved CFI after reopening the EPUB and returns to the original se
   await openBook();
   await expect.poll(() => view.lastLocation?.cfi).toBeTruthy();
   const origin = view.lastLocation!.cfi!;
+  const originPage = getReadingPageKey(view);
+  await navigateReadingPosition(view, origin);
+  expect(getReadingPageKey(view)).toBe(originPage);
 
   expect(await openReadingQuote(view, quote, 'alice-fixture')).toBe('exact');
+  expect(getReadingPageKey(view)).not.toBe(originPage);
   expect(view.renderer.primaryIndex).toBe(quote.chapterIndex - 1);
   const content = view.renderer
     .getContents()
@@ -65,8 +80,21 @@ it('restores a saved CFI after reopening the EPUB and returns to the original se
   const restored = view.resolveCFI(quote.quoteCfi).anchor(content.doc);
   expect(restored.toString().trim()).toBe(quote.selectedText);
 
-  await navigateReadingPosition(view, origin);
-  expect(view.renderer.primaryIndex).toBe(0);
+  render(
+    createElement(ReadingQuoteReturn, {
+      bookKey: 'alice',
+      gridInsets: { top: 0, bottom: 0, left: 0, right: 0 },
+    }),
+  );
+  await act(async () => {
+    await eventDispatcher.dispatch('reading-quote-return:alice', origin);
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Return to reading position' }));
+  await expect.poll(() => view.renderer.primaryIndex).toBe(0);
+  await expect
+    .poll(() => screen.queryByRole('button', { name: 'Return to reading position' }))
+    .toBeNull();
+  expect(getReadingPageKey(view)).toBe(originPage);
 });
 
 it('falls back to a chapter for a changed file and stays in place for a missing chapter', async () => {
