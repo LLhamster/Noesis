@@ -2,6 +2,14 @@
 
 ---
 
+## v0.3.7：移除 Dockerfile 解析器额外拉取
+
+应用 Dockerfile 使用 BuildKit 内置解析器，避免在编译前额外下载 `docker/dockerfile:1`。保留 Maven 缓存挂载，补充 Docker Hub token 请求 EOF 的排障步骤。app 与 Elasticsearch 镜像实际构建通过。
+
+验证范围见 [版本记录](../readest/docs/reading-assistant/v0.3.7.md)，网络排障见 [启动指南](../STARTUP_GUIDE.md)。
+
+---
+
 ## v0.3.6：回归测试修复与自动化验收
 
 修复批注状态仓库和浏览器存储测试替身、旧同步权限及 MCP 断言、私有配置依赖和图片测试的外网依赖；批量导入脚本兼容 macOS Bash 3.2 和 BSD stat。

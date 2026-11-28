@@ -36,6 +36,20 @@ docker compose ps
   ```
   *注意：保留数据时切勿添加 `-v` 参数，否则会删除 Docker 数据卷。*
 
+#### 构建时出现 Docker Hub token 请求 EOF
+
+如果报错停在 `resolve image config for docker-image://docker.io/docker/dockerfile:1`，尚未进入 Maven 编译；失败发生在下载外部 Dockerfile 解析器时。v0.3.7 起使用 BuildKit 内置解析器，省去这次额外拉取，仍保留 Maven 缓存挂载。机制见 [Docker 官方说明](https://docs.docker.com/reference/dockerfile/#syntax)。
+
+在 `reading_assistant` 目录重新构建并启动：
+
+```bash
+docker compose build app elasticsearch
+docker compose up -d
+docker compose ps
+```
+
+如果接下来在 `load metadata for ...` 或拉取基础镜像时仍出现 `auth.docker.io` 的 EOF，需要检查 Docker Desktop 的代理与到 Docker Hub 的连接；终端代理可用不代表 Docker 引擎的网络也已配置。使用支持 `RUN --mount=type=cache` 的 BuildKit，不要通过关闭 BuildKit 绕过错误。
+
 ### 3. 批量导入 EPUB 书籍并构建 RAG 向量索引
 
 将 EPUB 文件按 `书名__作者__状态.epub`（例如 `乡土中国__费孝通__完结.epub`）放入本地书籍目录后，运行增量导入脚本：
