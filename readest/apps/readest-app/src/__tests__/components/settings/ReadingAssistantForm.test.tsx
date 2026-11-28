@@ -52,3 +52,17 @@ it('imports the whole selection, reports failures, and refreshes the catalog onc
   expect(listReadingAssistantBooks).toHaveBeenCalledTimes(2);
   expect(input.disabled).toBe(false);
 });
+
+it('refreshes the remote catalog when every selected book already exists', async () => {
+  vi.mocked(importBookToCloud).mockReset().mockResolvedValue('exists');
+  vi.mocked(listReadingAssistantBooks).mockClear();
+  render(<ReadingAssistantForm onBack={() => {}} />);
+  await waitFor(() => expect(listReadingAssistantBooks).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText('Import to cloud'), {
+    target: { files: [new File(['epub'], 'existing.epub')] },
+  });
+  expect(
+    await screen.findByText('Cloud import complete: 0 imported, 1 already in library, 0 failed.'),
+  ).toBeTruthy();
+  expect(listReadingAssistantBooks).toHaveBeenCalledTimes(2);
+});

@@ -1,12 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const buildGoogleDriveProviderMock = vi.hoisted(() => vi.fn());
+const localImport = vi.hoisted(() => ({
+  importBook: vi.fn(),
+  loadLibraryBooks: vi.fn(),
+  updateBooks: vi.fn(),
+}));
+vi.mock('@/store/libraryStore', () => ({
+  useLibraryStore: {
+    getState: () => ({ libraryLoaded: false, library: [], updateBooks: localImport.updateBooks }),
+  },
+}));
 
 vi.mock('@/services/readingAssistant/bookMetadata', () => ({
   readCloudImportMetadata: async () => ({ title: 'Example', author: 'Writer' }),
 }));
 
-vi.mock('@/services/environment', () => ({ isTauriAppPlatform: () => false }));
+vi.mock('@/services/environment', () => ({
+  isTauriAppPlatform: () => false,
+  default: { getAppService: async () => localImport },
+}));
 vi.mock('@/services/sync/providers/gdrive/buildGoogleDriveProvider', () => ({
   buildGoogleDriveProvider: buildGoogleDriveProviderMock,
 }));
@@ -335,5 +348,69 @@ describe('Reading Assistant remote library', () => {
     );
     expect(matchedId).toBe(44);
     expect(getReadingAssistantBookId('gdrive-synced-hash')).toBe(44);
+  });
+});
+
+describe('Reading Assistant import outside the library page', () => {
+  const signIn = async () => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: 0,
+            message: 'ok',
+            data: { token: 'token', id: 1, username: 'reader', expiresAt: '2099-01-01T00:00:00Z' },
+          }),
+        ),
+      )
+      .mockImplementation(async () => new Response(new Uint8Array([80, 75]), { status: 200 }));
+    await loginReadingAssistant('http://localhost:8080', 'reader', 'secret');
+  };
+
+  it('imports and persists a downloaded book without a mounted library listener', async () => {
+    await signIn();
+    const previousBook = { hash: 'existing', title: 'Previous book' };
+    const importedBook = { hash: 'new', title: 'Example' };
+    localImport.loadLibraryBooks.mockResolvedValue([previousBook]);
+    localImport.importBook.mockResolvedValue(importedBook);
+    localImport.updateBooks.mockResolvedValue(undefined);
+    const remote = { id: 73, title: 'Example', author: null, format: 'epub' as const };
+    await importReadingAssistantBook(remote, 'local');
+    expect(localImport.importBook).toHaveBeenLastCalledWith(expect.any(File), [previousBook]);
+    expect(localImport.updateBooks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ getAppService: expect.any(Function) }),
+      [importedBook],
+    );
+    const file = new File([new Uint8Array([80, 75])], 'Example.epub');
+    expect(getReadingAssistantBookId(await partialMD5(file))).toBe(73);
+  });
+
+  it('does not record the remote mapping when local persistence fails', async () => {
+    await signIn();
+    localImport.loadLibraryBooks.mockResolvedValue([]);
+    localImport.importBook.mockResolvedValue({ hash: 'new', title: 'Example' });
+    localImport.updateBooks.mockRejectedValueOnce(new Error('Disk full'));
+    await expect(
+      importReadingAssistantBook(
+        { id: 74, title: 'Example', author: null, format: 'epub' },
+        'local',
+      ),
+    ).rejects.toThrow('Disk full');
+    expect(
+      getReadingAssistantBookId(
+        await partialMD5(new File([new Uint8Array([80, 75])], 'Example.epub')),
+      ),
+    ).toBeNull();
+  });
+
+  it('rejects MOBI cloud imports with an actionable format error before any upload', async () => {
+    await signIn();
+    buildGoogleDriveProviderMock.mockClear();
+    await expect(importBookToCloud(new File(['mobi'], 'book.mobi'))).rejects.toThrow(
+      'Cloud import currently supports EPUB files only.',
+    );
+    expect(buildGoogleDriveProviderMock).not.toHaveBeenCalled();
   });
 });

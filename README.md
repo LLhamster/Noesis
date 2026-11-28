@@ -11,7 +11,7 @@
 <p>
   <a href="STARTUP_GUIDE.md">启动指南</a> ·
   <a href="#系统架构">系统架构</a> ·
-  <a href="reading_assistant/VERSION">v0.3.11</a>
+  <a href="reading_assistant/VERSION">v0.3.12</a>
 </p>
 
 </div>
@@ -101,11 +101,11 @@ Noesis 在同一个 Git 仓库中维护客户端与后端。
 
 | 范围 | 状态 |
 | :--- | :--- |
-| 当前集成版本 | `v0.3.11`，修复正文恢复／工具重挂载时漏装划词监听，恢复工具栏与固定 AI 面板引用联动 |
-| 代码验证 | 客户端全量 14,581 项、浏览器 39 项及划词／批注／面板专项 214 项通过，TypeScript／lint 通过；后端基线见 v0.3.6 |
+| 当前集成版本 | `v0.3.12`，修复阅读页设置中的云端导入，明确 EPUB 格式限制 |
+| 代码验证 | 客户端全量 14,585 项、浏览器 39 项及助读／导入专项 32 项通过，TypeScript／lint 通过；后端基线见 v0.3.6 |
 | 端到端验收 | 模型通道流式输出／取消、EPUB 重开后引用定位已自动验证；macOS 界面、快速／深度完整链路、Google Drive 与双设备仍待实测 |
 
-[当前版本标记](reading_assistant/VERSION) · [v0.3.11 交付与验证记录](readest/docs/reading-assistant/v0.3.11.md)
+[当前版本标记](reading_assistant/VERSION) · [v0.3.12 交付与验证记录](readest/docs/reading-assistant/v0.3.12.md)
 
 
 ## 致谢与许可

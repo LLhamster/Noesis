@@ -145,7 +145,7 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
           failures.push(`${file.name}: ${message}`);
         }
       }
-      if (imported) await loadBooks(0);
+      if (imported || skipped) await loadBooks(0);
       setImportStatus(
         _(
           'Cloud import complete: {{imported}} imported, {{skipped}} already in library, {{failed}} failed.',

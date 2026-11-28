@@ -1,5 +1,5 @@
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import { isTauriAppPlatform } from '@/services/environment';
+import env, { isTauriAppPlatform } from '@/services/environment';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
 import { ancestorsOf, buildBookFilePath } from '@/services/sync/file/layout';
 import type { FileSyncProvider } from '@/services/sync/file/provider';
@@ -216,7 +216,14 @@ export const uploadBookFileToGoogleDrive = async (file: File): Promise<string> =
 
 const publishToReadestLibrary = async (file: File): Promise<void> => {
   if (!eventDispatcher.hasListeners('import-book-files')) {
-    throw new ReadingAssistantError('Open this integration from the library to import books.');
+    const { useLibraryStore } = await import('@/store/libraryStore');
+    const service = await env.getAppService();
+    const state = useLibraryStore.getState();
+    const books = state.libraryLoaded ? state.library : await service.loadLibraryBooks();
+    const book = await service.importBook(file, [...books]);
+    if (!book) throw new ReadingAssistantError('Could not import this book.');
+    await useLibraryStore.getState().updateBooks(env, [book]);
+    return;
   }
   const request: { files: { file: File }[]; importedCount?: number } = { files: [{ file }] };
   await eventDispatcher.dispatch('import-book-files', request);
@@ -282,6 +289,9 @@ const importResponse = async (path: string, body: object) => {
 export const importBookToCloud = async (file: File) => {
   const session = getReadingAssistantSession();
   if (!session) throw new ReadingAssistantError('Please sign in again', 401);
+  if (!file.name.toLowerCase().endsWith('.epub')) {
+    throw new ReadingAssistantError('Cloud import currently supports EPUB files only.');
+  }
   const provider = await buildGoogleDriveProvider();
   if (!provider) throw new ReadingAssistantError('Connect Google Drive before importing.');
   const metadata = await readCloudImportMetadata(file);
