@@ -1,4 +1,5 @@
-import { act, cleanup, render } from '@testing-library/react';
+import type { FoliateView } from '@/types/view';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 // On Android, wry injects Tauri's init scripts into every frame, so each book
@@ -19,6 +20,10 @@ const h = vi.hoisted(() => ({
     rtl: false,
     vertical: false,
   },
+  view: null as FoliateView | null,
+  realSelection: false,
+  refreshView: () => {},
+  handleSelectionchange: vi.fn(),
   onLoad: null as null | ((event: Event) => void),
   handleTouchStart: vi.fn(),
   handleMouseDown: vi.fn(),
@@ -80,34 +85,22 @@ vi.mock('@/store/bookDataStore', () => {
   };
 });
 
-vi.mock('@/store/readerStore', () => {
-  const state = {
-    getView: () => null,
+vi.mock('@/store/readerStore', async () => {
+  const { create } = await import('zustand');
+  const useReaderStore = create(() => ({
+    epoch: 0,
+    getView: () => h.view,
+    getProgress: () => ({ page: 1 }),
     getViewsById: () => [],
     getViewSettings: () => h.viewSettings,
-  };
-  return {
-    useReaderStore: (selector?: (value: typeof state) => unknown) =>
-      selector ? selector(state) : state,
-  };
+  }));
+  h.refreshView = () => useReaderStore.setState((state) => ({ epoch: state.epoch + 1 }));
+  return { useReaderStore };
 });
 
 vi.mock('@/store/readerProgressStore', () => ({
   getBookProgress: () => ({ page: 1 }),
   useBookProgress: () => ({ page: 1, sectionHref: 'chapter.xhtml' }),
-}));
-
-vi.mock('@/store/notebookStore', () => ({
-  useNotebookStore: () => ({
-    setNotebookVisible: vi.fn(),
-    setNotebookActiveTab: vi.fn(),
-    setNotebookNewAnnotation: vi.fn(),
-    setNotebookNewHighlightIds: vi.fn(),
-  }),
-}));
-
-vi.mock('@/store/sidebarStore', () => ({
-  useSidebarStore: () => ({ clearBooknotesNav: vi.fn(), isSideBarVisible: false }),
 }));
 
 vi.mock('@/store/customDictionaryStore', () => ({
@@ -139,32 +132,40 @@ vi.mock('@/app/reader/hooks/useRendererInputListeners', () => ({
   useRendererInputListeners: () => {},
 }));
 
-vi.mock('@/app/reader/hooks/useTextSelector', () => ({
-  useTextSelector: () => ({
-    isTextSelected: { current: false },
-    isInstantAnnotating: { current: false },
-    handleScroll: vi.fn(),
-    handleTouchStart: h.handleTouchStart,
-    handleTouchMove: vi.fn(),
-    handleTouchEnd: vi.fn(),
-    handleMouseDown: h.handleMouseDown,
-    handlePointerDown: vi.fn(),
-    handlePointerMove: vi.fn(),
-    handleNativeTouchMove: vi.fn(),
-    handlePointerCancel: vi.fn(),
-    handlePointerUp: vi.fn(),
-    handleDoubleClick: vi.fn(),
-    handleSelectionchange: vi.fn(),
-    handleShowPopup: vi.fn(),
-    handleUpToPopup: vi.fn(),
-    handleContextmenu: h.handleContextmenu,
-    dragSelectionTo: vi.fn(),
-    suppressNativeSelectionHandles: vi.fn(),
-    noteAutoTurnPoint: { current: null },
-    cancelAutoTurn: vi.fn(),
-    onAutoTurn: vi.fn(),
-  }),
-}));
+vi.mock('@/app/reader/hooks/useTextSelector', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/reader/hooks/useTextSelector')>();
+  return {
+    useTextSelector: (...args: Parameters<typeof actual.useTextSelector>) => {
+      const selection = actual.useTextSelector(...args);
+      return h.realSelection
+        ? selection
+        : {
+            isTextSelected: { current: false },
+            isInstantAnnotating: { current: false },
+            handleScroll: vi.fn(),
+            handleTouchStart: h.handleTouchStart,
+            handleTouchMove: vi.fn(),
+            handleTouchEnd: vi.fn(),
+            handleMouseDown: h.handleMouseDown,
+            handlePointerDown: vi.fn(),
+            handlePointerMove: vi.fn(),
+            handleNativeTouchMove: vi.fn(),
+            handlePointerCancel: vi.fn(),
+            handlePointerUp: vi.fn(),
+            handleDoubleClick: vi.fn(),
+            handleSelectionchange: h.handleSelectionchange,
+            handleShowPopup: vi.fn(),
+            handleUpToPopup: vi.fn(),
+            handleContextmenu: h.handleContextmenu,
+            dragSelectionTo: vi.fn(),
+            suppressNativeSelectionHandles: vi.fn(),
+            noteAutoTurnPoint: { current: null },
+            cancelAutoTurn: vi.fn(),
+            onAutoTurn: vi.fn(),
+          };
+    },
+  };
+});
 
 vi.mock('@/services/transformService', () => ({
   transformContent: ({ content }: { content: string }) => Promise.resolve(content),
@@ -176,7 +177,23 @@ vi.mock('@/utils/clipboard', () => ({
 
 vi.mock('@/app/reader/components/annotator/AnnotationRangeEditor', () => ({ default: () => null }));
 vi.mock('@/app/reader/components/annotator/SelectionRangeEditor', () => ({ default: () => null }));
-vi.mock('@/app/reader/components/annotator/AnnotationPopup', () => ({ default: () => null }));
+vi.mock('@/app/reader/components/annotator/AnnotationPopup', () => ({
+  default: ({ buttons }: { buttons: Array<{ tooltipText: string }> }) => (
+    <div data-testid='annotation-toolbar'>
+      {buttons.map((button) => (
+        <span key={button.tooltipText}>{button.tooltipText}</span>
+      ))}
+    </div>
+  ),
+}));
+vi.mock('@/utils/sel', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/utils/sel')>();
+  return {
+    ...actual,
+    getPosition: () => ({ point: { x: 120, y: 200 }, dir: 'up' }),
+    getPopupPosition: () => ({ point: { x: 120, y: 140 }, dir: 'up' }),
+  };
+});
 vi.mock('@/app/reader/components/annotator/DictionaryPopup', () => ({ default: () => null }));
 vi.mock('@/app/reader/components/annotator/DictionarySheet', () => ({ default: () => null }));
 vi.mock('@/app/reader/components/annotator/TranslatorPopup', () => ({ default: () => null }));
@@ -186,6 +203,9 @@ vi.mock('@/app/reader/components/annotator/ImportAnnotationsDialog', () => ({
   default: () => null,
 }));
 
+import { useNotebookStore } from '@/store/notebookStore';
+import { useSidebarStore } from '@/store/sidebarStore';
+import { getReadingAssistantSelection } from '@/services/readingAssistant/selection';
 import Annotator from '@/app/reader/components/annotator/Annotator';
 
 type Page = { doc: Document; unload: () => void };
@@ -212,12 +232,20 @@ const loadPage = (page: Page, index: number) =>
     h.onLoad!(new CustomEvent('load', { detail: { doc: page.doc, index } }));
   });
 
-describe('Annotator page listeners', () => {
-  afterEach(() => {
-    cleanup();
-    vi.clearAllMocks();
+afterEach(() => {
+  cleanup();
+  h.view = null;
+  h.realSelection = false;
+  h.viewSettings.annotationToolbarItems = [];
+  useNotebookStore.setState({
+    isNotebookPinned: false,
+    isNotebookVisible: false,
+    notebookQuestionContext: null,
   });
+  vi.clearAllMocks();
+});
 
+describe('Annotator page listeners', () => {
   test('keep firing on a page after the first loaded page unloads', () => {
     render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
     const first = createPage();
@@ -234,4 +262,73 @@ describe('Annotator page listeners', () => {
     expect(h.handleMouseDown).toHaveBeenCalledTimes(1);
     expect(h.handleTouchStart).toHaveBeenCalledTimes(1);
   });
+});
+
+test('installs selection listeners on pages already loaded before the annotator mounts, only once', () => {
+  const doc = document.implementation.createHTMLDocument('already loaded');
+  const renderer = Object.assign(new EventTarget(), { getContents: () => [{ doc, index: 0 }] });
+  h.view = Object.assign(new EventTarget(), { renderer }) as unknown as FoliateView;
+  const mounted = render(
+    <Annotator bookKey='book-1' contentInsets={{ top: 0, bottom: 0, left: 0, right: 0 }} />,
+  );
+  doc.dispatchEvent(new Event('selectionchange'));
+  expect(h.handleSelectionchange).toHaveBeenCalledTimes(1);
+  loadPage({ doc, unload: () => {} }, 0);
+  doc.dispatchEvent(new Event('selectionchange'));
+  expect(h.handleSelectionchange).toHaveBeenCalledTimes(2);
+  mounted.unmount();
+  doc.dispatchEvent(new Event('selectionchange'));
+  expect(h.handleSelectionchange).toHaveBeenCalledTimes(2);
+  h.view = null;
+});
+
+test('starts listening when the view becomes available without requiring a page turn', () => {
+  render(<Annotator bookKey='book-1' contentInsets={{ top: 0, bottom: 0, left: 0, right: 0 }} />);
+  const doc = document.implementation.createHTMLDocument('late view');
+  act(() => {
+    h.view = Object.assign(new EventTarget(), {
+      renderer: Object.assign(new EventTarget(), { getContents: () => [{ doc, index: 0 }] }),
+    }) as unknown as FoliateView;
+    h.refreshView();
+  });
+  doc.dispatchEvent(new Event('selectionchange'));
+  expect(h.handleSelectionchange).toHaveBeenCalledTimes(1);
+  h.view = null;
+});
+
+test('a native selection in an already loaded page opens AI/highlight tools and updates a pinned notebook', async () => {
+  h.realSelection = true;
+  h.viewSettings.annotationToolbarItems = ['highlight'];
+  const frame = document.createElement('div');
+  frame.id = 'gridcell-book-1';
+  document.body.append(frame);
+  const iframe = document.createElement('iframe');
+  frame.append(iframe);
+  const doc = iframe.contentDocument!;
+  doc.body.innerHTML = '<p>Passage in the reading page</p>';
+  h.view = Object.assign(new EventTarget(), {
+    renderer: Object.assign(new EventTarget(), { getContents: () => [{ doc, index: 2 }] }),
+    getCFI: () => 'epubcfi(/6/6!/4/2)',
+  }) as unknown as FoliateView;
+  useSidebarStore.setState({ sideBarBookKey: 'book-1' });
+  useNotebookStore.setState({
+    isNotebookPinned: true,
+    isNotebookVisible: true,
+    notebookActiveTab: 'ai',
+  });
+  render(<Annotator bookKey='book-1' contentInsets={{ top: 0, bottom: 0, left: 0, right: 0 }} />);
+  await act(async () => {
+    doc.getSelection()!.selectAllChildren(doc.querySelector('p')!);
+    doc.dispatchEvent(new Event('selectionchange'));
+  });
+  expect(screen.getByTestId('annotation-toolbar').textContent).toContain('Ask Reading Assistant');
+  expect(screen.getByTestId('annotation-toolbar').textContent).toContain('Highlight');
+  expect(getReadingAssistantSelection('book-1')).toBe('Passage in the reading page');
+  expect(useNotebookStore.getState().notebookQuestionContext).toMatchObject({
+    bookKey: 'book-1',
+    text: 'Passage in the reading page',
+    chapterIndex: 3,
+    quoteCfi: 'epubcfi(/6/6!/4/2)',
+  });
+  frame.remove();
 });

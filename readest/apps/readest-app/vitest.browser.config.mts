@@ -66,7 +66,12 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['src/**/*.browser.test.ts', 'src/**/*.browser.test.tsx'],
+    include: [
+      'src/**/*.browser.test.ts',
+      'src/**/*.browser.test.tsx',
+      // Share native-selection lifecycle checks with jsdom; run as an entry so mocks initialize locally.
+      'src/__tests__/components/annotator/AnnotatorPageListeners.test.tsx',
+    ],
     onConsoleLog(log, type) {
       if (type === 'stdout') return false;
       // Chromium reports the benign "ResizeObserver loop ..." notice as an

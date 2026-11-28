@@ -191,7 +191,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // re-apply local-page annotations after each relocate.
   const progress = useBookProgress(bookKey)!;
   const bookData = getBookData(bookKey)!;
-  const view = getView(bookKey);
+  const view = useReaderStore((state) => state.getView(bookKey));
   const viewSettings = getViewSettings(bookKey)!;
   const primaryLang = bookData.book?.primaryLanguage || 'en';
 
@@ -718,9 +718,23 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookKey]);
 
+  const pageListeners = useRef({
+    documents: new WeakMap<Document, AbortController>(),
+    refs: [] as WeakRef<Document>[],
+  });
+
   const onLoad = (event: Event) => {
-    const detail = (event as CustomEvent).detail;
-    const { doc, index } = detail;
+    const { doc, index } = (event as CustomEvent<{ doc: Document; index: number }>).detail;
+    const scope = pageListeners.current;
+    if (!doc || index == null || scope.documents.has(doc)) return;
+    const controller = new (doc.defaultView?.AbortController ?? AbortController)();
+    scope.documents.set(doc, controller);
+    scope.refs.push(new WeakRef(doc));
+    const listen = <K extends keyof DocumentEventMap>(
+      type: K,
+      listener: (event: DocumentEventMap[K]) => void,
+      options?: AddEventListenerOptions,
+    ) => doc.addEventListener(type, listener, { ...options, signal: controller.signal });
 
     const handleTouchmove = (ev: TouchEvent) => {
       // Available on iOS, on Android not fired
@@ -749,13 +763,13 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // run through the first page's wrapper, which goes dead once that page
     // unloads.
     const opts = { passive: false };
-    detail.doc?.addEventListener('touchstart', () => handleTouchStart(), opts);
-    detail.doc?.addEventListener('touchmove', handleTouchmove, opts);
+    listen('touchstart', () => handleTouchStart(), opts);
+    listen('touchmove', handleTouchmove, opts);
     // Bound to the section so a selectionchange deferred during the drag can
     // be processed (and the popup shown once) when the gesture ends.
-    detail.doc?.addEventListener('touchend', handleTouchEnd.bind(null, doc, index));
+    listen('touchend', handleTouchEnd.bind(null, doc, index));
     if (!appService?.isIOSApp && !appService?.isAndroidApp) {
-      detail.doc?.addEventListener('touchcancel', () => handleTouchCancel());
+      listen('touchcancel', () => handleTouchCancel());
     }
     // Re-arm the instant quick action at the start of each gesture. Android does
     // this via the native-touch touchstart above; iOS/desktop have no such path,
@@ -763,7 +777,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // same word — without re-arming, the system-dictionary sheet stacked twice
     // (the action fired once per event instead of once per gesture).
     if (!appService?.isAndroidApp) {
-      detail.doc?.addEventListener(
+      listen(
         'pointerdown',
         (ev: Event) => {
           beginGesture(deferredQuickActionRef.current);
@@ -776,12 +790,12 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
         opts,
       );
     }
-    detail.doc?.addEventListener('mousedown', (ev: MouseEvent) => handleMouseDown(ev));
-    detail.doc?.addEventListener('pointerdown', handlePointerDown.bind(null, doc, index), opts);
-    detail.doc?.addEventListener('pointermove', handlePointerMove.bind(null, doc, index), opts);
-    detail.doc?.addEventListener('pointercancel', handlePointerCancel.bind(null, doc, index));
-    detail.doc?.addEventListener('pointerup', handlePointerUp.bind(null, doc, index));
-    detail.doc?.addEventListener('selectionchange', handleSelectionchange.bind(null, doc, index));
+    listen('mousedown', (ev: MouseEvent) => handleMouseDown(ev));
+    listen('pointerdown', handlePointerDown.bind(null, doc, index), opts);
+    listen('pointermove', handlePointerMove.bind(null, doc, index), opts);
+    listen('pointercancel', handlePointerCancel.bind(null, doc, index));
+    listen('pointerup', handlePointerUp.bind(null, doc, index));
+    listen('selectionchange', handleSelectionchange.bind(null, doc, index));
 
     // Fixed-layout books used to wire their own `contextmenu` listener here that
     // forced the translator popup open, from back when PDFs had no annotation
@@ -792,7 +806,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // (#5821). PDF selections now take the same path as every other format.
 
     // Disable the default context menu on mobile devices (selection handles suffice)
-    detail.doc?.addEventListener('contextmenu', (ev: Event) => handleContextmenu(ev));
+    listen('contextmenu', (ev: Event) => handleContextmenu(ev));
   };
 
   const onCreateOverlay = (event: Event) => {
@@ -933,6 +947,27 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     onShowAnnotation,
     onRelocate,
   });
+
+  useEffect(() => {
+    const scope = {
+      documents: new WeakMap<Document, AbortController>(),
+      refs: [] as WeakRef<Document>[],
+    };
+    pageListeners.current = scope;
+    // A restored/preloaded section may have emitted load before this component mounted.
+    for (const content of view?.renderer?.getContents?.() ?? []) {
+      if (content.index != null) {
+        onLoad(new CustomEvent('load', { detail: content }));
+      }
+    }
+    return () => {
+      for (const ref of scope.refs) {
+        const doc = ref.deref();
+        if (doc) scope.documents.get(doc)?.abort();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   // Mobile native-touch handler (Android MainActivity / iOS touch observer).
   // Registered once per view by useRendererInputListeners; it
