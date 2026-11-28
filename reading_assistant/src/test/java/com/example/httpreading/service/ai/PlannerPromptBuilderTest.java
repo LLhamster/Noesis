@@ -1,7 +1,7 @@
 package com.example.httpreading.service.ai;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -94,7 +94,7 @@ class PlannerPromptBuilderTest {
     }
 
     @Test
-    void selfLocalConfigIncludesProfileToolsInYamlAndExample() {
+    void trackedConfigTemplateIncludesProfileTools() {
         List<String> required = List.of(
             "context_get_current_page",
             "context_get_recent_dialogue",
@@ -105,14 +105,10 @@ class PlannerPromptBuilderTest {
             "profile_get_category_detail",
             "profile_search_relevant");
 
-        Map<String, Object> app = selfLocalServer("application.yml");
         Map<String, Object> example = selfLocalServer("application.yml.example");
 
-        assertDescriptionMentionsProfile(app);
         assertDescriptionMentionsProfile(example);
-        assertTrue(allowedTools(app).containsAll(required));
         assertTrue(allowedTools(example).containsAll(required));
-        assertEquals(allowedTools(example), allowedTools(app));
     }
 
     private AiChatRequest request() {
@@ -127,6 +123,7 @@ class PlannerPromptBuilderTest {
     @SuppressWarnings("unchecked")
     private Map<String, Object> selfLocalServer(String resourceName) {
         try (InputStream inputStream = Thread.currentThread().getContextClassLoader().getResourceAsStream(resourceName)) {
+            assertNotNull(inputStream, "Missing tracked configuration template: " + resourceName);
             Map<String, Object> root = new Yaml().load(inputStream);
             Map<String, Object> mcp = (Map<String, Object>) root.get("mcp");
             Map<String, Object> client = (Map<String, Object>) mcp.get("client");

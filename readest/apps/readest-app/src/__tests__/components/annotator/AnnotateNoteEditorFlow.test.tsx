@@ -160,14 +160,17 @@ vi.mock('@/store/notebookStore', () => ({
 }));
 
 vi.mock('@/store/sidebarStore', () => ({
-  useSidebarStore: () => ({
-    clearBooknotesNav: vi.fn(),
-    get isSideBarVisible() {
-      return h.isSideBarVisible;
-    },
-    setSideBarVisible: h.setSideBarVisible,
-    setSearchBarVisible: h.setSearchBarVisible,
-  }),
+  useSidebarStore: Object.assign(
+    () => ({
+      clearBooknotesNav: vi.fn(),
+      get isSideBarVisible() {
+        return h.isSideBarVisible;
+      },
+      setSideBarVisible: h.setSideBarVisible,
+      setSearchBarVisible: h.setSearchBarVisible,
+    }),
+    { getState: () => ({ sideBarBookKey: null }) },
+  ),
 }));
 
 vi.mock('@/store/customDictionaryStore', () => ({

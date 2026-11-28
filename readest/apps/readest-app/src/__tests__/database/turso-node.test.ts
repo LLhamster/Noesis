@@ -35,7 +35,9 @@ describe('NodeDatabaseService (real in-memory SQLite)', () => {
   });
 
   describe('Vector Search', () => {
-    vectorTests(() => db);
+    // Native Turso's SIMD L2 kernel trades square-root precision for speed.
+    // Bound relative error to 0.1%; zero-distance and neighbor ordering stay strict.
+    vectorTests(() => db, 0.001);
   });
 
   describe('Migrations', () => {

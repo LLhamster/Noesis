@@ -5,7 +5,8 @@ if (!globalWithCSS.CSS) globalWithCSS.CSS = {};
 
 // Node 22+ introduces an experimental globalThis.localStorage that evaluates to
 // undefined unless --localstorage-file is passed, shadowing jsdom's window.localStorage.
-// Ensure globalThis.localStorage delegates to an in-memory storage in test environments.
+// Reuse jsdom Storage so StorageEvent validation and Storage.prototype spies
+// retain browser semantics; Node-only tests use the in-memory fallback.
 class MemoryStorage implements Storage {
   private store = new Map<string, string>();
   get length(): number {
@@ -29,12 +30,14 @@ class MemoryStorage implements Storage {
   [name: string]: unknown;
 }
 
-const memoryLocalStorage = new MemoryStorage();
+// Vitest aliases window to globalThis; jsdom.window retains the native getter.
+const jsdomWindow = (globalThis as { jsdom?: { window: Window } }).jsdom?.window;
+const testLocalStorage = jsdomWindow?.localStorage ?? new MemoryStorage();
 try {
   delete (globalThis as { localStorage?: unknown }).localStorage;
 } catch {}
 Object.defineProperty(globalThis, 'localStorage', {
-  value: memoryLocalStorage,
+  value: testLocalStorage,
   writable: true,
   configurable: true,
 });
@@ -43,7 +46,7 @@ if (typeof window !== 'undefined') {
     delete (window as Window & { localStorage?: unknown }).localStorage;
   } catch {}
   Object.defineProperty(window, 'localStorage', {
-    value: memoryLocalStorage,
+    value: testLocalStorage,
     writable: true,
     configurable: true,
   });

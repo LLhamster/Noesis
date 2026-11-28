@@ -207,36 +207,51 @@ if [[ -n "${ADMIN_TOKEN:-}" ]]; then
   curl_auth_args=(-H "Authorization: Bearer ${ADMIN_TOKEN}")
 fi
 
-declare -A state_size=()
-declare -A state_mtime=()
-declare -A state_hash=()
-declare -A state_book_id=()
+# Indexed arrays also work with the Bash 3.2 shipped by macOS.
+state_filename=()
+state_size=()
+state_mtime=()
+state_hash=()
+state_book_id=()
+
+find_state_index() {
+  local index
+  for index in "${!state_filename[@]}"; do
+    if [[ "${state_filename[$index]}" == "$1" ]]; then
+      echo "$index"
+      return
+    fi
+  done
+}
 
 load_state() {
+  local index
   [[ "$RESUME" == "true" && -f "$STATE_FILE" ]] || return
   while IFS=$'\t' read -r filename size mtime hash book_id; do
     [[ -n "$filename" && "$filename" != "filename" ]] || continue
-    state_size["$filename"]="$size"
-    state_mtime["$filename"]="$mtime"
-    state_hash["$filename"]="$hash"
-    state_book_id["$filename"]="$book_id"
+    index=${#state_filename[@]}
+    state_filename[$index]="$filename"
+    state_size[$index]="$size"
+    state_mtime[$index]="$mtime"
+    state_hash[$index]="$hash"
+    state_book_id[$index]="$book_id"
   done < "$STATE_FILE"
 }
 
 save_state() {
-  local state_dir temp
+  local state_dir temp index
   state_dir="$(dirname "$STATE_FILE")"
   mkdir -p "$state_dir"
   temp="${STATE_FILE}.tmp.$$"
   {
     printf 'filename\tsize\tmtime\tsha256\tbookId\n'
-    for filename in "${!state_size[@]}"; do
+    for index in "${!state_filename[@]}"; do
       printf '%s\t%s\t%s\t%s\t%s\n' \
-        "$filename" \
-        "${state_size[$filename]}" \
-        "${state_mtime[$filename]}" \
-        "${state_hash[$filename]}" \
-        "${state_book_id[$filename]}"
+        "${state_filename[$index]}" \
+        "${state_size[$index]}" \
+        "${state_mtime[$index]}" \
+        "${state_hash[$index]}" \
+        "${state_book_id[$index]}"
     done | sort
   } > "$temp"
   mv "$temp" "$STATE_FILE"
@@ -244,10 +259,14 @@ save_state() {
 
 record_state() {
   local filename="$1" size="$2" mtime="$3" hash="$4" book_id="$5"
-  state_size["$filename"]="$size"
-  state_mtime["$filename"]="$mtime"
-  state_hash["$filename"]="$hash"
-  state_book_id["$filename"]="$book_id"
+  local index
+  index="$(find_state_index "$filename")"
+  [[ -n "$index" ]] || index=${#state_filename[@]}
+  state_filename[$index]="$filename"
+  state_size[$index]="$size"
+  state_mtime[$index]="$mtime"
+  state_hash[$index]="$hash"
+  state_book_id[$index]="$book_id"
   save_state
 }
 
@@ -273,7 +292,7 @@ server_index='{"hashes":{}}'
 if [[ "$DRY_RUN" != "true" ]]; then
   echo "Refreshing server-side import hash index..."
   if ! server_index="$(curl -fsS -X POST \
-      "${BASE_URL}/api/admin/books/import-index/refresh" "${curl_auth_args[@]}")"; then
+      "${BASE_URL}/api/admin/books/import-index/refresh" ${curl_auth_args[@]+"${curl_auth_args[@]}"})"; then
     echo "FAILED: could not refresh the server import index." >&2
     exit 1
   fi
@@ -320,20 +339,25 @@ for file in "${files[@]}"; do
     fi
   fi
 
-  size="$(stat -c '%s' "$file")"
-  mtime="$(stat -c '%Y' "$file")"
-  if [[ "$RESUME" == "true"
-        && "${state_size[$filename]:-}" == "$size"
-        && "${state_mtime[$filename]:-}" == "$mtime"
-        && -n "${state_book_id[$filename]:-}"
-        && -n "${state_hash[$filename]:-}" ]]; then
-    indexed_book_id="$(lookup_server_book_id "${state_hash[$filename]}" "$server_index")"
-    if [[ "$indexed_book_id" == "${state_book_id[$filename]}" ]]; then
-      echo "==> UNCHANGED: $filename (bookId=${state_book_id[$filename]})"
+  if size="$(stat -c '%s' "$file" 2>/dev/null)"; then
+    mtime="$(stat -c '%Y' "$file")"
+  else
+    size="$(stat -f '%z' "$file")"
+    mtime="$(stat -f '%m' "$file")"
+  fi
+  state_index="$(find_state_index "$filename")"
+  if [[ "$RESUME" == "true" && -n "$state_index"
+        && "${state_size[$state_index]:-}" == "$size"
+        && "${state_mtime[$state_index]:-}" == "$mtime"
+        && -n "${state_book_id[$state_index]:-}"
+        && -n "${state_hash[$state_index]:-}" ]]; then
+    indexed_book_id="$(lookup_server_book_id "${state_hash[$state_index]}" "$server_index")"
+    if [[ "$indexed_book_id" == "${state_book_id[$state_index]}" ]]; then
+      echo "==> UNCHANGED: $filename (bookId=${state_book_id[$state_index]})"
       unchanged_count=$((unchanged_count + 1))
       continue
     fi
-    echo "==> STALE STATE: $filename (deleted or replaced bookId=${state_book_id[$filename]})"
+    echo "==> STALE STATE: $filename (deleted or replaced bookId=${state_book_id[$state_index]})"
   fi
 
   echo "==> Processing: $filename"
@@ -372,7 +396,7 @@ for file in "${files[@]}"; do
   fi
 
   response="$(curl -sS -X POST "${BASE_URL}/api/admin/books/import" \
-    "${curl_auth_args[@]}" "${form_args[@]}")"
+    ${curl_auth_args[@]+"${curl_auth_args[@]}"} "${form_args[@]}")"
   curl_code=$?
   if [[ $curl_code -ne 0 ]]; then
     echo "    FAILED: curl exited with code $curl_code"
@@ -403,7 +427,7 @@ for file in "${files[@]}"; do
   if [[ "$REBUILD_RAG" == "true" && "$disposition" != "DUPLICATE" ]]; then
     echo "    rebuilding RAG chunks..."
     if rebuild_response="$(curl -sS -X POST \
-        "${BASE_URL}/api/admin/chunks/rebuild/${book_id}" "${curl_auth_args[@]}")"; then
+        "${BASE_URL}/api/admin/chunks/rebuild/${book_id}" ${curl_auth_args[@]+"${curl_auth_args[@]}"})"; then
       echo "    RAG rebuild response: $rebuild_response"
     else
       echo "    RAG rebuild failed"

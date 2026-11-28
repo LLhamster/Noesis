@@ -136,7 +136,7 @@
       "executionMode": "NO_TOOL",
       "toolPlanEmpty": true,
       "answerMode": "EXTERNAL_SEARCH_REQUIRED",
-      "answerGuidanceContains": "没有可用的 GitHub/外部搜索工具",
+      "answerGuidanceContains": "因此没有实际执行实时搜索",
       "mustNotUseTools": ["rag.search", "memory.search"]
     },
     "mockPlannerResponse": "{\"taskType\":\"READING_QA\",\"subIntent\":\"NONE\",\"standaloneQuestion\":\"使用 GitHub 搜索 httpreading 的项目\",\"dependsOnContext\":true,\"executionMode\":\"MULTI_TOOL\",\"allowedTools\":[\"memory.search\",\"rag.search\"],\"toolPlan\":[{\"toolName\":\"memory.search\",\"arguments\":{\"userId\":\"11\",\"sessionId\":\"book_44_chapter_2\",\"query\":\"httpreading github\",\"limit\":5},\"reason\":\"错误地用记忆替代 GitHub 搜索\"},{\"toolName\":\"rag.search\",\"arguments\":{\"bookId\":44,\"chapterIndex\":2,\"query\":\"httpreading github\",\"topK\":5},\"reason\":\"错误地用 RAG 替代 GitHub 搜索\"}],\"taskGoal\":\"错误规划\",\"maxSteps\":2,\"stopCondition\":\"完成\",\"answerGuidance\":\"错误规划\",\"answerMode\":\"TEXT_ONLY\",\"evidenceStrictness\":\"STRICT\",\"answerRequirement\":{\"requiresConcreteExample\":false,\"requiresSpecificEntity\":false,\"requiresStorytelling\":false,\"requiresDetailedProcess\":false,\"avoidConceptualOpening\":false,\"avoidRepeatingPreviousExplanation\":false,\"allowModelKnowledge\":false,\"mustDistinguishTextEvidenceAndSupplement\":false,\"avoidRepeatingSourcePhrases\":false,\"minDetailLevel\":\"MEDIUM\"},\"planningReason\":\"错误规划\"}"

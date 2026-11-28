@@ -18,7 +18,15 @@ import { DatabaseService } from '@/types/database';
  *
  * Reference: https://docs.turso.tech/sql-reference/functions/vector
  */
-export function vectorTests(getDb: () => DatabaseService) {
+export function vectorTests(getDb: () => DatabaseService, l2RelativeTolerance?: number) {
+  const expectL2Distance = (actual: number, expected: number) => {
+    if (l2RelativeTolerance === undefined) {
+      expect(actual).toBeCloseTo(expected, 4);
+      return;
+    }
+    expect(Number.isFinite(actual)).toBe(true);
+    expect(Math.abs(actual - expected) / expected).toBeLessThan(l2RelativeTolerance);
+  };
   // ---------------------------------------------------------------------------
   // Vector creation & storage
   // ---------------------------------------------------------------------------
@@ -97,7 +105,7 @@ export function vectorTests(getDb: () => DatabaseService) {
     const rows = await db.select<{ d: number }>(
       "SELECT vector_distance_l2(vector32('[0,0]'), vector32('[3,4]')) AS d",
     );
-    expect(rows[0]!.d).toBeCloseTo(5.0, 4);
+    expectL2Distance(rows[0]!.d, 5);
   });
 
   it('vector_distance_dot() returns more negative for similar vectors', async () => {
@@ -157,8 +165,8 @@ export function vectorTests(getDb: () => DatabaseService) {
     expect(rows).toHaveLength(3);
     // Origin first, then [1,1] (dist ~1.41), then [3,4] (dist 5)
     expect(rows[0]!.dist).toBeCloseTo(0, 4);
-    expect(rows[1]!.dist).toBeCloseTo(Math.sqrt(2), 4);
-    expect(rows[2]!.dist).toBeCloseTo(5, 4);
+    expectL2Distance(rows[1]!.dist, Math.sqrt(2));
+    expectL2Distance(rows[2]!.dist, 5);
   });
 
   // ---------------------------------------------------------------------------
@@ -231,7 +239,7 @@ export function vectorTests(getDb: () => DatabaseService) {
     const rows = await db.select<{ d: number }>(
       "SELECT vector_distance_l2(vector64('[0,0]'), vector64('[3,4]')) AS d",
     );
-    expect(rows[0]!.d).toBeCloseTo(5.0, 4);
+    expectL2Distance(rows[0]!.d, 5);
   });
 
   // ---------------------------------------------------------------------------

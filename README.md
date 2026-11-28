@@ -11,7 +11,7 @@
 <p>
   <a href="STARTUP_GUIDE.md">启动指南</a> ·
   <a href="#系统架构">系统架构</a> ·
-  <a href="reading_assistant/VERSION">v0.3.5</a>
+  <a href="reading_assistant/VERSION">v0.3.6</a>
 </p>
 
 </div>
@@ -101,11 +101,11 @@ Noesis 在同一个 Git 仓库中维护客户端与后端。
 
 | 范围 | 状态 |
 | :--- | :--- |
-| 当前集成版本 | `v0.3.5`，支持历史引用定位、章节回退与返回阅读位置 |
-| 代码验证 | 客户端相关 64 项、后端相关 12 项测试通过；TypeScript 与 lint 通过，全量客户端测试结果见版本记录 |
-| 端到端验收 | 真实模型首字延迟与总耗时、macOS 流式问答及引用跳转、跨设备定位待实测；Google Drive 批量上传与双设备同步仍待实测 |
+| 当前集成版本 | `v0.3.6`，完成回归测试修复与自动化验收 |
+| 代码验证 | 客户端全量 14,570 项、后端 358 项通过；另通过 EPUB 浏览器 2 项及真实模型 2 项测试，TypeScript 与 lint 通过 |
+| 端到端验收 | 模型通道流式输出／取消、EPUB 重开后引用定位已自动验证；macOS 界面、快速／深度完整链路、Google Drive 与双设备仍待实测 |
 
-[当前版本标记](reading_assistant/VERSION) · [v0.3.5 交付与验证记录](readest/docs/reading-assistant/v0.3.5.md)
+[当前版本标记](reading_assistant/VERSION) · [v0.3.6 交付与验证记录](readest/docs/reading-assistant/v0.3.6.md)
 
 
 ## 致谢与许可
