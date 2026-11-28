@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import clsx from 'clsx';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useNotebookStore } from '@/store/notebookStore';
 import { useBookProgress } from '@/store/readerProgressStore';
@@ -36,6 +37,30 @@ import {
   type AccountReadingAnnotation,
 } from '@/services/readingAssistant/userState';
 
+const ReadingMessage = ({
+  speaker,
+  children,
+}: {
+  speaker: 'user' | 'assistant';
+  children: ReactNode;
+}) => {
+  const _ = useTranslation();
+  const label = speaker === 'user' ? _('Your question') : _('Assistant answer');
+  return (
+    <div
+      role='group'
+      aria-label={label}
+      className={clsx(
+        'eink-bordered border-base-300 min-w-0 space-y-2 rounded-xl border p-3 text-sm leading-relaxed whitespace-pre-wrap break-words',
+        speaker === 'user' ? 'bg-base-200 ms-6' : 'bg-base-100 me-6',
+      )}
+    >
+      <p className='text-base-content/70 text-xs font-semibold'>{label}</p>
+      {children}
+    </div>
+  );
+};
+
 const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: number }) => {
   const _ = useTranslation();
   const progress = useBookProgress(bookKey);
@@ -64,6 +89,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   const [generation, setGeneration] = useState<{
     requestId: string;
     conversationId: string;
+    question: string;
     stage: string;
     answer: string;
   } | null>(null);
@@ -338,7 +364,13 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
     const submittedQuestion = question.trim();
     const requestId = crypto.randomUUID();
     pendingRequest.current = requestId;
-    setGeneration({ requestId, conversationId: id, stage: 'connecting', answer: '' });
+    setGeneration({
+      requestId,
+      conversationId: id,
+      question: submittedQuestion,
+      stage: 'connecting',
+      answer: '',
+    });
     setError('');
     try {
       const liveQuote =
@@ -461,7 +493,11 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   };
 
   return (
-    <section className='eink-bordered border-base-200 bg-base-100 space-y-3 rounded-lg border p-4'>
+    <section
+      aria-label={_('Reading conversation')}
+      tabIndex={0}
+      className='eink-bordered border-base-200 bg-base-100 min-h-0 min-w-0 flex-1 touch-pan-y space-y-4 overflow-y-auto overscroll-contain rounded-lg border p-4 select-text'
+    >
       <h3 className='font-semibold'>{_('Reading Assistant')}</h3>
       <div className='flex gap-2'>
         <select
@@ -514,52 +550,60 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
         </p>
       )}
       {history.turns.map((turn) => (
-        <article
-          key={turn.id}
-          className='border-base-200 space-y-2 whitespace-pre-wrap border-b pb-2 text-sm'
-        >
-          {turn.selectedText && (
-            <blockquote className='border-base-300 border-s-2 ps-3'>
-              <p>{turn.selectedText}</p>
-              <button
-                type='button'
-                className='btn btn-sm eink-bordered mt-2'
-                disabled={quoteNavigationBusy}
-                onClick={() => void openQuote(turn)}
-              >
-                {_('Open quoted passage')}
-              </button>
-            </blockquote>
-          )}
-          <p className='font-medium'>{turn.question}</p>
-          {turn.mode === 'quick' && <p className='text-base-content/70'>{_('Quick')}</p>}
-          <p>{turn.answer}</p>
-          {terminalLabels[turn.status] && <p>{_(terminalLabels[turn.status]!)}</p>}
-          {turn.status === 'generating' &&
-            turn.requestId &&
-            turn.requestId !== currentGeneration?.requestId && (
-              <button
-                type='button'
-                className='btn btn-sm'
-                disabled={stopping}
-                onClick={() => void stopGeneration(turn.requestId!)}
-              >
-                {_('Stop generating')}
-              </button>
+        <article key={turn.id} className='min-w-0 space-y-3'>
+          <ReadingMessage speaker='user'>
+            <p className='font-medium'>{turn.question}</p>
+            {turn.selectedText && (
+              <blockquote className='border-base-300 border-s-2 ps-3'>
+                <p>{turn.selectedText}</p>
+                <button
+                  type='button'
+                  className='btn btn-sm eink-bordered mt-2'
+                  disabled={quoteNavigationBusy}
+                  onClick={() => void openQuote(turn)}
+                >
+                  {_('Open quoted passage')}
+                </button>
+              </blockquote>
             )}
-          {turn.sources.length > 0 && (
-            <ul aria-label={_('Sources')} className='list-inside list-disc'>
-              {turn.sources.map((source, index) => (
-                <li key={`${index}-${source}`}>{source}</li>
-              ))}
-            </ul>
-          )}
+          </ReadingMessage>
+          <ReadingMessage speaker='assistant'>
+            {turn.mode === 'quick' && <p className='text-base-content/70'>{_('Quick')}</p>}
+            <p>{turn.answer}</p>
+            {terminalLabels[turn.status] && <p>{_(terminalLabels[turn.status]!)}</p>}
+            {turn.status === 'generating' &&
+              turn.requestId &&
+              turn.requestId !== currentGeneration?.requestId && (
+                <button
+                  type='button'
+                  className='btn btn-sm'
+                  disabled={stopping}
+                  onClick={() => void stopGeneration(turn.requestId!)}
+                >
+                  {_('Stop generating')}
+                </button>
+              )}
+            {turn.sources.length > 0 && (
+              <ul aria-label={_('Sources')} className='list-inside list-disc'>
+                {turn.sources.map((source, index) => (
+                  <li key={`${index}-${source}`}>{source}</li>
+                ))}
+              </ul>
+            )}
+          </ReadingMessage>
         </article>
       ))}
       {currentGeneration && (
-        <div className='space-y-2 whitespace-pre-wrap text-sm'>
-          <p role='status'>{_(stageLabels[currentGeneration.stage] ?? 'Writing the answer...')}</p>
-          {currentGeneration.answer && <p>{currentGeneration.answer}</p>}
+        <div className='min-w-0 space-y-3'>
+          <ReadingMessage speaker='user'>
+            <p className='font-medium'>{currentGeneration.question}</p>
+          </ReadingMessage>
+          <ReadingMessage speaker='assistant'>
+            <p role='status'>
+              {_(stageLabels[currentGeneration.stage] ?? 'Writing the answer...')}
+            </p>
+            {currentGeneration.answer && <p>{currentGeneration.answer}</p>}
+          </ReadingMessage>
         </div>
       )}
       {questionContext ? (

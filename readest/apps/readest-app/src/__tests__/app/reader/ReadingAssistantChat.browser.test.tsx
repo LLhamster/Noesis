@@ -1,0 +1,134 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import ReadingAssistantChat from '@/app/reader/components/notebook/ReadingAssistantChat';
+import '@/styles/globals.css';
+
+vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (text: string) => text }));
+vi.mock('@/store/readerProgressStore', () => ({ useBookProgress: () => null }));
+vi.mock('@/store/readerStore', () => ({
+  useReaderStore: (select: (state: { getView: () => null }) => unknown) =>
+    select({ getView: () => null }),
+}));
+vi.mock('@/store/bookDataStore', () => ({
+  useBookDataStore: (select: (state: { getBookData: () => null }) => unknown) =>
+    select({ getBookData: () => null }),
+}));
+vi.mock('@/services/readingAssistant/selection', () => ({
+  getReadingAssistantSelection: () => '',
+}));
+vi.mock('@/services/readingAssistant/client', () => ({
+  getReadingAssistantSession: () => null,
+  ReadingAssistantError: class extends Error {},
+}));
+vi.mock('@/services/readingAssistant/userState', () => ({
+  fetchReadingAssistantProgress: vi.fn(),
+  saveReadingAssistantProgress: vi.fn(),
+  listReadingAssistantAnnotations: vi.fn(),
+  createReadingAssistantAnnotation: vi.fn(),
+  deleteReadingAssistantAnnotation: vi.fn(),
+  updateReadingAssistantAnnotation: vi.fn(),
+}));
+vi.mock('@/services/readingAssistant/ai', () => ({
+  getReadingAnswerMode: () => 'deep',
+  saveReadingAnswerMode: vi.fn(),
+  askReadingAssistant: vi.fn(),
+  stopReadingAnswer: vi.fn(),
+  createReadingConversation: vi.fn(),
+  listReadingConversations: async () => [
+    { id: 'session', title: 'Reading session', defaultConversation: true },
+  ],
+  getReadingConversation: async () => ({
+    before: null,
+    turns: Array.from({ length: 8 }, (_, index) => ({
+      id: index + 1,
+      chapterIndex: 1,
+      question: `Question ${index + 1}: Why does the author use this example?`,
+      answer: `${'The example connects the current paragraph with the argument in the previous chapter.\n'.repeat(4)}https://example.org/${'long-path-'.repeat(30)}`,
+      selectedText: null,
+      sources: ['Chapter 1'],
+      status: 'completed',
+    })),
+  }),
+}));
+
+const cases = [390, 1100].flatMap((width) =>
+  ['light', 'dark'].flatMap((theme) =>
+    [false, true].flatMap((eink) => ['ltr', 'rtl'].map((dir) => ({ width, theme, eink, dir }))),
+  ),
+);
+
+afterEach(() => {
+  cleanup();
+  document.documentElement.removeAttribute('data-theme');
+  document.documentElement.removeAttribute('data-eink');
+});
+
+it.each(
+  cases,
+)('scrolls long conversations and distinguishes speakers at $width px / $theme / eink=$eink / $dir', async ({
+  width,
+  theme,
+  eink,
+  dir,
+}) => {
+  await page.viewport(width, 844);
+  document.documentElement.dataset['theme'] = theme;
+  document.documentElement.dataset['eink'] = String(eink);
+  render(
+    <div
+      data-testid='notebook-frame'
+      dir={dir}
+      className='flex flex-col'
+      style={{ height: 560, width: Math.min(width - 24, 420), margin: 12 }}
+    >
+      <header className='shrink-0'>Notebook</header>
+      <div className='flex min-h-0 flex-1 flex-col'>
+        <ReadingAssistantChat bookKey='local-book' bookId={22} />
+      </div>
+      <footer className='shrink-0'>Notes / AI</footer>
+    </div>,
+  );
+  await screen.findByText('Question 8: Why does the author use this example?');
+  const frame = screen.getByTestId('notebook-frame');
+  const panel = screen.getByRole('heading', { name: 'Reading Assistant' }).closest('section')!;
+  expect(panel.clientHeight).toBeGreaterThan(0);
+  expect(panel.clientHeight).toBeLessThanOrEqual(frame.clientHeight);
+  expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight);
+  expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+
+  const question = screen.getAllByRole('group', { name: 'Your question' })[0]!;
+  const answer = screen.getAllByRole('group', { name: 'Assistant answer' })[0]!;
+  expect(question.textContent).toContain('Question 1');
+  expect(answer.textContent).toContain('The example connects');
+  expect(getComputedStyle(question).borderTopWidth).toBe('1px');
+  expect(getComputedStyle(answer).borderTopWidth).toBe('1px');
+  if (!eink)
+    expect(getComputedStyle(question).backgroundColor).not.toBe(
+      getComputedStyle(answer).backgroundColor,
+    );
+  if (dir === 'ltr')
+    expect(question.getBoundingClientRect().left).toBeGreaterThan(
+      answer.getBoundingClientRect().left,
+    );
+  else
+    expect(question.getBoundingClientRect().right).toBeLessThan(
+      answer.getBoundingClientRect().right,
+    );
+
+  if (width === 390 && theme === 'light' && !eink && dir === 'ltr') {
+    await page.screenshot({
+      element: frame,
+      path: '../../../../.next/reading-assistant-chat-light.png',
+    });
+  }
+  panel.focus();
+  await userEvent.keyboard('{End}');
+  await expect.poll(() => panel.scrollTop).toBeGreaterThan(0);
+  await expect
+    .poll(() => screen.getByLabelText('Ask about this book').getBoundingClientRect().bottom)
+    .toBeLessThanOrEqual(panel.getBoundingClientRect().bottom);
+  const input = screen.getByLabelText('Ask about this book').getBoundingClientRect();
+  expect(input.top).toBeGreaterThanOrEqual(panel.getBoundingClientRect().top);
+  expect(input.bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom);
+});

@@ -83,6 +83,8 @@ cp -n readest/apps/readest-app/.env.web.example readest/apps/readest-app/.env.we
 | **Android 真机打包安装** | `Noesis/readest/apps/readest-app` | `pnpm dev-android` | 编译 APK 并安装到连接的 Android 设备 |
 | **Web 浏览器端调试** | `Noesis/readest` | `pnpm dev-web` | 浏览器访问本机 `localhost:3000` |
 
+客户端界面修复由 `pnpm tauri dev`／`pnpm dev-web` 的开发进程热更新。已打包的安装版需要重新构建并打开新应用；macOS 使用上表的 `pnpm dev-macos`。
+
 ## 三、在客户端中配置与日常正常使用
 
 ### 1. 连接 `reading_assistant` 书库并下载远程书籍

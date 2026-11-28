@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const goToMock = vi.fn();
@@ -382,6 +382,12 @@ describe('Reading Assistant reader panel', () => {
     await waitFor(() => expect(ask.disabled).toBe(false));
     fireEvent.click(ask);
     expect(await screen.findByText('Partial answer')).toBeTruthy();
+    expect(
+      within(screen.getByRole('group', { name: 'Your question' })).getByText('Explain'),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole('group', { name: 'Assistant answer' })).getByText('Partial answer'),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }));
     expect(await screen.findByText('Generation stopped')).toBeTruthy();
     expect(screen.getByText('Partial answer')).toBeTruthy();

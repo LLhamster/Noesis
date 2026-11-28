@@ -2,6 +2,14 @@
 
 ---
 
+## v0.3.8：会话滚动与问答消息区分
+
+修复固定高度笔记本内长会话无法滚动的问题。问题和回答使用独立卡片、角色标签与不同背景，生成中也显示已发送的问题。支持 RTL 和墨水屏；长文本与链接换行，输入框可滚动到达。
+
+16 组真实浏览器布局测试、10 项面板专项测试及 TypeScript／lint 通过。完整验证和客户端更新方式见 [版本记录](../readest/docs/reading-assistant/v0.3.8.md)。
+
+---
+
 ## v0.3.7：移除 Dockerfile 解析器额外拉取
 
 应用 Dockerfile 使用 BuildKit 内置解析器，避免在编译前额外下载 `docker/dockerfile:1`。保留 Maven 缓存挂载，补充 Docker Hub token 请求 EOF 的排障步骤。app 与 Elasticsearch 镜像实际构建通过。
