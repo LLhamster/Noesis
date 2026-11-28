@@ -2642,5 +2642,6 @@
   "Could not return to the previous reading position.": "无法返回先前的阅读位置。",
   "Reading conversation": "阅读会话",
   "Your question": "你的问题",
-  "Assistant answer": "助读回答"
+  "Assistant answer": "助读回答",
+  "Reading Assistant message": "助读输入框"
 }

@@ -19,6 +19,7 @@ type TransientHighlightOverlayer = {
     options: { color: string },
   ) => void;
   remove: (key: string) => void;
+  hitTest: (point: { x: number; y: number }) => unknown[];
 };
 
 const HIGHLIGHT_KEY = 'transient-highlight';
@@ -69,7 +70,11 @@ const getBlockRange = (doc: Document, el: Element) => {
   return range;
 };
 
-const getTargetHighlight = async (view: TransientHighlightView, target: string) => {
+const getTargetHighlight = async (
+  view: TransientHighlightView,
+  target: string,
+  expandToSentence = true,
+) => {
   try {
     const { index, anchor } = view.resolveNavigation(target);
     const content = await getRenderedContent(view, index);
@@ -83,6 +88,7 @@ const getTargetHighlight = async (view: TransientHighlightView, target: string) 
       return range ? { overlayer, range } : null;
     }
     const range = resolved;
+    if (!expandToSentence) return { overlayer, range };
     const bounds = getSentenceBounds(range);
     if (!bounds) return { overlayer, range };
 
@@ -106,4 +112,52 @@ export const showTransientHighlight = async (view: TransientHighlightView, targe
   overlayer.remove(HIGHLIGHT_KEY);
   overlayer.add(HIGHLIGHT_KEY, range, Overlayer.highlight, { color: HIGHLIGHT_COLOR });
   return setTimeout(() => overlayer.remove(HIGHLIGHT_KEY), 4000);
+};
+
+// Use the search namespace so the temporary mark never opens an annotation editor.
+export const showDismissibleHighlight = async (
+  view: TransientHighlightView & Pick<FoliateView, 'ownerDocument'>,
+  target: string,
+) => {
+  const highlight = await getTargetHighlight(view, target, false);
+  if (!highlight || highlight.range.collapsed) return null;
+  const { overlayer, range } = highlight;
+  const key = 'foliate-search:reading-quote';
+  const rangeDocument = range.startContainer.ownerDocument;
+  const documents = new Set<Document>();
+  let active = true;
+  overlayer.remove(key);
+  overlayer.add(key, range, Overlayer.highlight, { color: '#facc15' });
+
+  const clear = () => {
+    if (!active) return;
+    active = false;
+    overlayer.remove(key);
+    for (const doc of documents) doc.removeEventListener('pointerdown', onPointerDown, true);
+    view.renderer.removeEventListener('load', onLoad);
+  };
+  const onPointerDown = (event: Event) => {
+    const pointer = event as PointerEvent;
+    if (
+      event.currentTarget === rangeDocument &&
+      overlayer.hitTest({ x: pointer.clientX, y: pointer.clientY })[0] === key
+    )
+      return;
+    clear();
+  };
+  const listen = (doc: Document) => {
+    if (documents.has(doc)) return;
+    documents.add(doc);
+    doc.addEventListener('pointerdown', onPointerDown, true);
+  };
+  const onLoad = (event: Event) => {
+    const doc = (event as CustomEvent<{ doc?: Document }>).detail?.doc;
+    if (doc) listen(doc);
+  };
+  listen(view.ownerDocument);
+  for (const content of view.renderer.getContents()) {
+    if (content.doc) listen(content.doc);
+  }
+  view.renderer.addEventListener('load', onLoad);
+  return clear;
 };

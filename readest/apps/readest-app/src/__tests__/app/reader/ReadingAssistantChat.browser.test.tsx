@@ -129,6 +129,27 @@ it.each(
     .poll(() => screen.getByLabelText('Ask about this book').getBoundingClientRect().bottom)
     .toBeLessThanOrEqual(panel.getBoundingClientRect().bottom);
   const input = screen.getByLabelText('Ask about this book').getBoundingClientRect();
+  const mode = screen.getByLabelText('Answer mode').getBoundingClientRect();
+  const sendButton = screen.getByRole('button', { name: 'Ask Reading Assistant' });
+  const send = sendButton.getBoundingClientRect();
+  const composer = screen
+    .getByLabelText('Ask about this book')
+    .closest('form')!
+    .getBoundingClientRect();
+  expect(mode.top).toBeGreaterThanOrEqual(input.bottom);
+  expect(Math.abs(mode.bottom - send.bottom)).toBeLessThanOrEqual(1);
+  expect(composer.bottom - send.bottom).toBeLessThan(16);
+  expect(sendButton.textContent?.trim()).toBe('');
+  expect(sendButton.querySelector('svg')).toBeTruthy();
+  if (dir === 'ltr') expect(composer.right - send.right).toBeLessThan(16);
+  else expect(send.left - composer.left).toBeLessThan(16);
+  if (width === 390 && theme === 'light' && !eink && dir === 'ltr') {
+    await userEvent.fill(screen.getByLabelText('Ask about this book'), '请解释这段原文。');
+    await page.screenshot({
+      element: screen.getByRole('form', { name: 'Reading Assistant message' }),
+      path: '../../../../.next/reading-assistant-composer.png',
+    });
+  }
   expect(input.top).toBeGreaterThanOrEqual(panel.getBoundingClientRect().top);
   expect(input.bottom).toBeLessThanOrEqual(panel.getBoundingClientRect().bottom);
 });

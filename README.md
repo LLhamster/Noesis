@@ -11,7 +11,7 @@
 <p>
   <a href="STARTUP_GUIDE.md">启动指南</a> ·
   <a href="#系统架构">系统架构</a> ·
-  <a href="reading_assistant/VERSION">v0.3.8</a>
+  <a href="reading_assistant/VERSION">v0.3.9</a>
 </p>
 
 </div>
@@ -101,11 +101,11 @@ Noesis 在同一个 Git 仓库中维护客户端与后端。
 
 | 范围 | 状态 |
 | :--- | :--- |
-| 当前集成版本 | `v0.3.8`，修复长会话滚动，用角色标签和卡片区分问题与回答 |
-| 代码验证 | 本次会话面板 16 组浏览器测试、10 项专项及全量 14,570 项客户端测试通过，TypeScript／lint 通过；后端基线见 v0.3.6 |
+| 当前集成版本 | `v0.3.9`，引用跳转带临时高亮，模式与图标发送按钮置于输入框底部 |
+| 代码验证 | 客户端全量 14,576 项、浏览器 19 项及面板／高亮专项 23 项通过，TypeScript／lint 通过；后端基线见 v0.3.6 |
 | 端到端验收 | 模型通道流式输出／取消、EPUB 重开后引用定位已自动验证；macOS 界面、快速／深度完整链路、Google Drive 与双设备仍待实测 |
 
-[当前版本标记](reading_assistant/VERSION) · [v0.3.8 交付与验证记录](readest/docs/reading-assistant/v0.3.8.md)
+[当前版本标记](reading_assistant/VERSION) · [v0.3.9 交付与验证记录](readest/docs/reading-assistant/v0.3.9.md)
 
 
 ## 致谢与许可

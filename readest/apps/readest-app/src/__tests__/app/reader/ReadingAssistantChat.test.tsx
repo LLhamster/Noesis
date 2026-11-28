@@ -15,6 +15,14 @@ vi.mock('@/store/readerStore', () => ({
     selector({
       getView: () => ({
         goTo: goToMock,
+        resolveCFI: () => ({
+          index: 1,
+          anchor: () => {
+            const range = chapterDocument.createRange();
+            range.selectNodeContents(chapterDocument.body);
+            return range;
+          },
+        }),
         resolveNavigation: (target: string | number) => ({
           index: typeof target === 'number' ? target : 1,
         }),
@@ -33,6 +41,9 @@ vi.mock('@/store/readerStore', () => ({
 vi.mock('@/store/bookDataStore', () => ({
   useBookDataStore: (selector: (state: { getBookData: () => unknown }) => unknown) =>
     selector({ getBookData: () => ({ book: { hash: 'local-version' } }) }),
+}));
+vi.mock('@/app/reader/utils/transientHighlight', () => ({
+  showDismissibleHighlight: vi.fn().mockResolvedValue(vi.fn()),
 }));
 vi.mock('@/services/readingAssistant/selection', () => ({
   getReadingAssistantSelection: () => 'selected passage',
@@ -73,6 +84,7 @@ vi.mock('@/services/readingAssistant/userState', () => ({
   updateReadingAssistantAnnotation: vi.fn(),
 }));
 
+import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import { useNotebookStore } from '@/store/notebookStore';
 import ReadingAssistantChat from '@/app/reader/components/notebook/ReadingAssistantChat';
 import {
@@ -95,6 +107,7 @@ describe('Reading Assistant reader panel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     renderedIndex = 1;
+    chapterDocument.body.textContent = 'Saved quote';
     navigateMock.mockImplementation(async ({ index }: { index: number }) => {
       renderedIndex = index;
     });
@@ -106,6 +119,42 @@ describe('Reading Assistant reader panel', () => {
   });
   afterEach(() => {
     cleanup();
+  });
+
+  it('places mode selection and an icon-only send button inside the message composer', async () => {
+    render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
+    const composer = screen.getByRole('form', { name: 'Reading Assistant message' });
+    expect(within(composer).getByLabelText('Answer mode')).toBeTruthy();
+    const send = within(composer).getByRole('button', { name: 'Ask Reading Assistant' });
+    expect(send.textContent?.trim()).toBe('');
+    expect(send.querySelector('svg')).toBeTruthy();
+    await waitFor(() => expect(getReadingConversation).toHaveBeenCalled());
+  });
+
+  it('highlights an exact historical quotation and removes it when the panel unmounts', async () => {
+    const clear = vi.fn();
+    vi.mocked(showDismissibleHighlight).mockResolvedValueOnce(clear);
+    vi.mocked(getReadingConversation).mockResolvedValueOnce({
+      before: null,
+      turns: [
+        {
+          id: 40,
+          chapterIndex: 2,
+          question: 'Earlier question',
+          selectedText: 'Saved quote',
+          answer: 'Earlier answer',
+          sources: [],
+          status: 'completed',
+          quoteCfi: 'epubcfi(/6/4!/4/2:0)',
+          bookFingerprint: 'local-version',
+        },
+      ],
+    });
+    const panel = render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open quoted passage' }));
+    await waitFor(() => expect(showDismissibleHighlight).toHaveBeenCalled());
+    panel.unmount();
+    expect(clear).toHaveBeenCalled();
   });
 
   it('sends the current book, chapter and selection, then shows answer and sources', async () => {

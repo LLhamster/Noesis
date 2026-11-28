@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
+import { ArrowUpIcon, SquareIcon } from 'lucide-react';
+import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useNotebookStore } from '@/store/notebookStore';
 import { useBookProgress } from '@/store/readerProgressStore';
@@ -73,6 +75,12 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   const getBookData = useBookDataStore((state) => state.getBookData);
   const [quoteNavigationBusy, setQuoteNavigationBusy] = useState(false);
   const [quoteNotice, setQuoteNotice] = useState('');
+  const quoteHighlightCleanup = useRef<(() => void) | null>(null);
+  useEffect(() => () => quoteHighlightCleanup.current?.(), []);
+  const clearQuoteHighlight = () => {
+    quoteHighlightCleanup.current?.();
+    quoteHighlightCleanup.current = null;
+  };
   const [returnPosition, setReturnPosition] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState(getReadingAnswerMode);
@@ -323,6 +331,8 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
 
   const openQuote = async (turn: ReadingConversationTurn) => {
     if (quoteNavigationBusy) return;
+    clearQuoteHighlight();
+    const id = activeConversation.current;
     const view = getView(bookKey);
     const origin = view?.lastLocation?.cfi ?? progress?.location;
     setQuoteNavigationBusy(true);
@@ -333,6 +343,14 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
         if (view && origin) await navigateReadingPosition(view, origin).catch(() => {});
         setQuoteNotice(_('Could not open the quoted passage. The saved text is still available.'));
         return;
+      }
+      if (result === 'exact' && view && turn.quoteCfi) {
+        const cleanup = await showDismissibleHighlight(view, turn.quoteCfi);
+        if (activeConversation.current !== id) {
+          cleanup?.();
+          return;
+        }
+        quoteHighlightCleanup.current = cleanup;
       }
       setReturnPosition(origin ?? null);
       if (result === 'chapter') {
@@ -346,6 +364,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   const returnToReading = async () => {
     const view = getView(bookKey);
     if (!view || !returnPosition || quoteNavigationBusy) return;
+    clearQuoteHighlight();
     setQuoteNavigationBusy(true);
     try {
       await navigateReadingPosition(view, returnPosition);
@@ -649,52 +668,61 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
         </div>
       )}
       <form
+        aria-label={_('Reading Assistant message')}
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
-        className='space-y-2'
+        className='eink-bordered border-base-300 bg-base-100 focus-within:ring-base-content/15 rounded-2xl border p-2 focus-within:ring-2'
       >
-        <select
-          aria-label={_('Answer mode')}
-          className='select select-sm'
-          value={mode}
-          onChange={(event) => {
-            const next = event.target.value === 'quick' ? 'quick' : 'deep';
-            setMode(next);
-            saveReadingAnswerMode(next);
-          }}
-        >
-          <option value='deep'>{_('Deep')}</option>
-          <option value='quick'>{_('Quick')}</option>
-        </select>
         <label className='sr-only' htmlFor='reading-assistant-question'>
           {_('Ask about this book')}
         </label>
         <textarea
           id='reading-assistant-question'
-          className='textarea eink-bordered w-full'
+          rows={3}
+          className='textarea block max-h-60 min-h-20 w-full resize-y border-0 bg-transparent px-2 py-1 shadow-none focus:outline-none'
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           placeholder={_('Ask about this book')}
         />
-        <button
-          type='submit'
-          className='btn btn-contrast'
-          disabled={busy || loadingHistory || !conversationId || !question.trim()}
-        >
-          {busy ? _('Thinking...') : _('Ask Reading Assistant')}
-        </button>
-        {currentGeneration && (
-          <button
-            type='button'
-            className='btn btn-sm'
-            disabled={stopping || currentGeneration.stage === 'connecting'}
-            onClick={() => void stopGeneration(currentGeneration.requestId)}
+        <div className='mt-1 flex items-center justify-end gap-2'>
+          <select
+            aria-label={_('Answer mode')}
+            className='select select-sm h-11 w-auto max-w-32 border-0 bg-transparent focus:outline-none'
+            value={mode}
+            onChange={(event) => {
+              const next = event.target.value === 'quick' ? 'quick' : 'deep';
+              setMode(next);
+              saveReadingAnswerMode(next);
+            }}
           >
-            {_('Stop generating')}
-          </button>
-        )}
+            <option value='deep'>{_('Deep')}</option>
+            <option value='quick'>{_('Quick')}</option>
+          </select>
+          {currentGeneration ? (
+            <button
+              type='button'
+              aria-label={_('Stop generating')}
+              title={_('Stop generating')}
+              className='btn btn-circle btn-contrast size-11 shrink-0'
+              disabled={stopping || currentGeneration.stage === 'connecting'}
+              onClick={() => void stopGeneration(currentGeneration.requestId)}
+            >
+              <SquareIcon className='size-4' fill='currentColor' aria-hidden='true' />
+            </button>
+          ) : (
+            <button
+              type='submit'
+              aria-label={_('Ask Reading Assistant')}
+              title={_('Ask Reading Assistant')}
+              className='btn btn-circle btn-contrast size-11 shrink-0'
+              disabled={busy || loadingHistory || !conversationId || !question.trim()}
+            >
+              <ArrowUpIcon className='size-5' aria-hidden='true' />
+            </button>
+          )}
+        </div>
       </form>
       {error && (
         <p role='alert' className='text-error text-sm'>

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { page } from 'vitest/browser';
+import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import { DocumentLoader } from '@/libs/document';
 import type { FoliateView } from '@/types/view';
 import {
@@ -76,4 +78,41 @@ it('falls back to a chapter for a changed file and stays in place for a missing 
     'unavailable',
   );
   expect(view.renderer.primaryIndex).toBe(index);
+});
+
+it('paints an exact quote and clears it from clicks in the book or outer window', async () => {
+  const quote = await savedQuote();
+  expect(await openReadingQuote(view, quote, 'alice-fixture')).toBe('exact');
+  const content = view.renderer
+    .getContents()
+    .find((item) => item.index === quote.chapterIndex - 1)!;
+  const overlay = content.overlayer as { element: SVGElement };
+  const clear = await showDismissibleHighlight(view, quote.quoteCfi);
+  expect(overlay.element.querySelector('g[fill="#facc15"] path')).toBeTruthy();
+  await page.screenshot({ element: view, path: '../../../../.next/reading-quote-highlight.png' });
+  const range = view.resolveCFI(quote.quoteCfi).anchor(content.doc);
+  const rect = range.getClientRects()[0]!;
+  content.doc.body.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      clientX: rect.left + 1,
+      clientY: rect.top + 1,
+    }),
+  );
+  expect(overlay.element.querySelector('g[fill="#facc15"]')).toBeTruthy();
+  content.doc.body.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      bubbles: true,
+      clientX: 0,
+      clientY: range.getBoundingClientRect().bottom + 50,
+    }),
+  );
+  expect(overlay.element.querySelector('g[fill="#facc15"]')).toBeNull();
+  clear?.();
+
+  const again = await showDismissibleHighlight(view, quote.quoteCfi);
+  expect(overlay.element.querySelector('g[fill="#facc15"]')).toBeTruthy();
+  document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  expect(overlay.element.querySelector('g[fill="#facc15"]')).toBeNull();
+  again?.();
 });
