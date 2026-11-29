@@ -8,6 +8,7 @@ import com.example.httpreading.modules.memory.rag.RagDocumentProcessor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,14 +39,15 @@ public class ChunkingService {
             return chunks;
         }
 
-        RagDocument document = new RagDocument(content, Map.of(
-            "book_id", chapter.getBookId(),
-            "chapter_index", chapter.getChapterIndex(),
-            "book_title", bookTitle,
-            "chapter_title", chapter.getTitle(),
-            "volume_index", chapter.getVolumeIndex(),
-            "volume_title", chapter.getVolumeTitle()
-        ));
+        Map<String, Object> metadata = new HashMap<>();
+        putIfPresent(metadata, "book_id", chapter.getBookId());
+        putIfPresent(metadata, "chapter_index", chapter.getChapterIndex());
+        putIfPresent(metadata, "book_title", bookTitle);
+        putIfPresent(metadata, "chapter_title", chapter.getTitle());
+        putIfPresent(metadata, "volume_index", chapter.getVolumeIndex());
+        putIfPresent(metadata, "volume_title", chapter.getVolumeTitle());
+
+        RagDocument document = new RagDocument(content, metadata);
 
         List<RagDocumentChunk> documentChunks = documentProcessor.processDocument(document);
         for (RagDocumentChunk documentChunk : documentChunks) {
@@ -76,5 +78,11 @@ public class ChunkingService {
      */
     public String buildId(Long bookId, Integer chapterIndex, Integer chunkIndex) {
         return bookId + "_" + chapterIndex + "_" + chunkIndex;
+    }
+
+    private static void putIfPresent(Map<String, Object> metadata, String key, Object value) {
+        if (value != null) {
+            metadata.put(key, value);
+        }
     }
 }
