@@ -32,6 +32,19 @@ class ReadingConversationPersistenceTest {
     private BooksRepository books;
 
     @Test
+    void sharedCloudBooksKeepConversationsAccountScoped() {
+        Long id = createBook();
+        Books book = books.findById(id).orElseThrow();
+        book.setCloudOwnerId(42L);
+        book.setCloudDrivePath("/Readest/books/shared/book.epub");
+        books.saveAndFlush(book);
+        String ownerConversation = service.list(42L, id).get(0).id();
+        String otherConversation = service.list(99L, id).get(0).id();
+        assertFalse(ownerConversation.equals(otherConversation));
+        assertThrows(BusinessException.class, () -> service.open(99L, id, ownerConversation, null));
+    }
+
+    @Test
     void concurrentFirstOpensReuseOneDefaultConversation() throws Exception {
         Long book = createBook();
         var start = new CountDownLatch(1);

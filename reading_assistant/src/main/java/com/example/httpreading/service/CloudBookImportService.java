@@ -44,6 +44,7 @@ public class CloudBookImportService {
         }
 
         List<Books> candidates = books.findAll().stream()
+                .filter(book -> book.getSourceFilePath() != null || book.getCloudDrivePath() != null)
                 .filter(book -> titleKey.equals(BookMetadataNormalizer.titleKey(book.getTitle())))
                 .toList();
         List<Books> matches = candidates.stream()

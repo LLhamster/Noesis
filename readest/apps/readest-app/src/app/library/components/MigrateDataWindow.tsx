@@ -288,6 +288,7 @@ export const MigrateDataWindow = () => {
   return (
     <Dialog
       id='migrate_data_dir_window'
+      className='z-[120]!'
       isOpen={isOpen}
       title={_('Change Data Location')}
       onClose={handleClose}

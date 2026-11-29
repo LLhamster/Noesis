@@ -25,6 +25,7 @@ import ViewMenu from './ViewMenu';
 
 interface LibraryHeaderProps {
   isSelectMode: boolean;
+  allowFullText?: boolean;
   isSelectAll: boolean;
   onPullLibrary: () => void;
   onImportBooksFromFiles: () => void;
@@ -48,6 +49,7 @@ interface LibraryHeaderProps {
 
 const LibraryHeader: React.FC<LibraryHeaderProps> = ({
   isSelectMode,
+  allowFullText = true,
   isSelectAll,
   onPullLibrary,
   onImportBooksFromFiles,
@@ -130,6 +132,7 @@ const LibraryHeader: React.FC<LibraryHeaderProps> = ({
                   'touch-target w-8 rounded-full bg-transparent duration-150',
                   'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2',
                 )}
+                disabled={!allowFullText}
                 onClick={() => onSearchTargetChange(searchTarget === 'text' ? 'books' : 'text')}
               >
                 {searchTarget === 'text' ? (

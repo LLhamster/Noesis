@@ -176,3 +176,27 @@ describe('useLibraryFileSync trigger (issue #5062 Task 8)', () => {
     expect(runFileLibrarySyncPass).toHaveBeenCalledTimes(1);
   });
 });
+
+it('does not schedule Google book sync for reading-only changes, but syncs new books', async () => {
+  routing.backends = ['gdrive'];
+  useLibraryStore.setState({ library: [{ ...book('a'), updatedAt: 1, progress: [1, 10] }] });
+  renderHook(() => useLibraryFileSync());
+  await act(async () => {
+    vi.advanceTimersByTime(5_000);
+  });
+  runFileLibrarySyncPass.mockClear();
+  act(() =>
+    useLibraryStore.setState({
+      library: [{ ...book('a'), updatedAt: 2, progress: [2, 10], readingStatus: 'reading' }],
+    }),
+  );
+  await act(async () => {
+    vi.advanceTimersByTime(6_000);
+  });
+  expect(runFileLibrarySyncPass).not.toHaveBeenCalled();
+  act(() => useLibraryStore.setState({ library: [book('a'), book('b')] }));
+  await act(async () => {
+    vi.advanceTimersByTime(5_000);
+  });
+  expect(runFileLibrarySyncPass).toHaveBeenCalledTimes(1);
+});

@@ -1,3 +1,4 @@
+import { getReadingFileHash } from '@/services/cloudReadingSession';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import env, { isTauriAppPlatform } from '@/services/environment';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
@@ -51,6 +52,7 @@ export const setReadingAssistantStorageTarget = (target: BookStorageTarget): voi
 export const saveReadingAssistantBookId = (hash: string, bookId: number): void => {
   const session = getReadingAssistantSession();
   if (!session || !hash) return;
+  hash = getReadingFileHash(hash);
   try {
     const raw = localStorage.getItem(BOOK_MAP_KEY);
     const current: unknown = raw ? JSON.parse(raw) : {};
@@ -75,6 +77,7 @@ export const rememberReadingAssistantBook = async (book: RemoteBook, file: File)
 export const getReadingAssistantBookId = (hash: string): number | null => {
   const session = getReadingAssistantSession();
   if (!session) return null;
+  hash = getReadingFileHash(hash);
   try {
     const raw = localStorage.getItem(BOOK_MAP_KEY);
     const map: unknown = raw ? JSON.parse(raw) : null;
@@ -176,8 +179,9 @@ export const listReadingAssistantBooks = async (page: number): Promise<RemoteBoo
       title: book['title'],
       author: book['author'],
       format: book['format'],
+      indexReady: book['indexReady'] === true,
       ...(typeof book['cloudDrivePath'] === 'string'
-        ? { cloudDrivePath: book['cloudDrivePath'], indexReady: book['indexReady'] === true }
+        ? { cloudDrivePath: book['cloudDrivePath'] }
         : {}),
     };
   });
@@ -248,7 +252,7 @@ const ensureSyncedEpub = async (
 
 export const importReadingAssistantBook = async (
   book: RemoteBook,
-  target: BookStorageTarget = getReadingAssistantStorageTarget(),
+  _target: BookStorageTarget = getReadingAssistantStorageTarget(),
 ): Promise<void> => {
   const file = await downloadReadingAssistantBook(book);
   const legacyImportId = book.cloudDrivePath?.match(
@@ -272,9 +276,6 @@ export const importReadingAssistantBook = async (
   }
   await publishToReadestLibrary(file);
   await rememberReadingAssistantBook(book, file);
-  if (target === 'gdrive' && !book.cloudDrivePath) {
-    await uploadBookFileToGoogleDrive(file);
-  }
 };
 
 const importResponse = async (path: string, body: object) => {
@@ -319,7 +320,6 @@ export const importBookToCloud = async (file: File) => {
   }
 
   const { path, hash } = await ensureSyncedEpub(provider, file, metadata.title, bytes);
-  await publishToReadestLibrary(file);
   const completed = await importResponse(`/api/client/books/imports/${requestId}/complete`, {
     ...metadata,
     cloudDrivePath: path,

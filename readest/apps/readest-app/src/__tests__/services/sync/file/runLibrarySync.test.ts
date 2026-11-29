@@ -40,8 +40,7 @@ vi.mock('@/services/sync/file/engine', () => ({
   }),
 }));
 
-// Defaults keep `canBackendRun('gdrive')` true (non-web), so the existing pass
-// tests still run gdrive; the getReadyFileSyncBackends block toggles them.
+// Token readiness remains independently testable; Drive itself is no longer an automatic mirror.
 vi.mock('@/services/environment', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/environment')>()),
   isWebAppPlatform: vi.fn(() => false),
@@ -101,6 +100,7 @@ const multiProviderSettings = {
     syncBooks: true,
   },
   googleDrive: { enabled: true, syncBooks: true },
+  onedrive: { enabled: true, syncBooks: true },
 } as unknown as SystemSettings;
 
 describe('runFileLibrarySyncPass', () => {
@@ -195,7 +195,7 @@ describe('runFileLibrarySyncPass', () => {
     expect(syncLibrary).toHaveBeenCalledTimes(2);
     expect(result?.booksSynced).toBe(3);
     expect(useFileSyncStore.getState().lastErrorByKind.webdav).toBe('token expired');
-    expect(useFileSyncStore.getState().lastErrorByKind.gdrive).toBeNull();
+    expect(useFileSyncStore.getState().lastErrorByKind.onedrive).toBeNull();
   });
 
   test('returns null when every backend fails', async () => {
@@ -303,8 +303,8 @@ describe('getReadyFileSyncBackends', () => {
     setCachedUserPlan('pro');
   });
 
-  test('includes gdrive when the web token is valid', () => {
-    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav', 'gdrive']);
+  test('does not mirror Drive even when its web token is valid', () => {
+    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav']);
   });
 
   test('drops gdrive when the web token is gone (canBackendRun false)', () => {
@@ -314,15 +314,15 @@ describe('getReadyFileSyncBackends', () => {
     expect(getReadyFileSyncBackends(settings)).toEqual(['webdav']);
   });
 
-  test('native (non-web) keeps gdrive regardless of the web token', () => {
+  test('native platforms also keep Drive out of automatic mirroring', () => {
     vi.mocked(isWebAppPlatform).mockReturnValue(false);
     vi.mocked(hasValidWebDriveToken).mockReturnValue(false);
-    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav', 'gdrive']);
+    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav']);
   });
 
   test('keeps third-party sync available on the free plan', () => {
     setCachedUserPlan('free');
-    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav', 'gdrive']);
+    expect(getReadyFileSyncBackends(settings)).toEqual(['webdav']);
   });
 
   test('rules icloud out off Apple platforms (canBackendRun false)', () => {

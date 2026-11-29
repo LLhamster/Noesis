@@ -1,3 +1,6 @@
+import { isCloudReadingId, readCloudReadingFile } from '@/services/cloudReadingSession';
+import { deserializeConfig } from '@/utils/serializer';
+import { DEFAULT_BOOK_SEARCH_CONFIG } from '@/services/constants';
 import { SystemSettings } from '@/types/settings';
 import { applySyncBooksAutoEnable } from '@/services/sync/cloudSyncProvider';
 import {
@@ -589,6 +592,14 @@ export abstract class BaseAppService implements AppService {
   }
 
   async isBookAvailable(book: Book): Promise<boolean> {
+    if (isCloudReadingId(book.hash)) {
+      try {
+        readCloudReadingFile(book.hash);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     return BookSvc.isBookAvailable(this.fs, book);
   }
 
@@ -597,6 +608,7 @@ export abstract class BaseAppService implements AppService {
   }
 
   async loadBookContent(book: Book): Promise<BookContent> {
+    if (isCloudReadingId(book.hash)) return { book, file: readCloudReadingFile(book.hash) };
     if (isAbsEbook(book)) {
       const parsed = parseAbsFilePath(book.filePath);
       if (parsed) {
@@ -614,10 +626,13 @@ export abstract class BaseAppService implements AppService {
   }
 
   async resolveNativeBookFilePath(book: Book): Promise<string | null> {
+    if (isCloudReadingId(book.hash)) return null;
     return BookSvc.resolveNativeBookFilePath(this.fs, this.resolveFilePath.bind(this), book);
   }
 
   async loadBookConfig(book: Book, settings: SystemSettings): Promise<BookConfig> {
+    if (isCloudReadingId(book.hash))
+      return deserializeConfig('{}', settings.globalViewSettings, DEFAULT_BOOK_SEARCH_CONFIG);
     return BookSvc.loadBookConfig(this.fs, book, settings);
   }
 
@@ -626,14 +641,17 @@ export abstract class BaseAppService implements AppService {
   }
 
   async saveBookConfig(book: Book, config: BookConfig, settings?: SystemSettings) {
+    if (isCloudReadingId(book.hash)) return;
     return BookSvc.saveBookConfig(this.fs, book, config, settings);
   }
 
   async loadBookNav(book: Book) {
+    if (isCloudReadingId(book.hash)) return null;
     return BookSvc.loadBookNav(this.fs, book);
   }
 
   async saveBookNav(book: Book, nav: BookNav) {
+    if (isCloudReadingId(book.hash)) return;
     return BookSvc.saveBookNav(this.fs, book, nav);
   }
 

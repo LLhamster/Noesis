@@ -32,10 +32,21 @@ public class CloudBookIndexService {
 
     @Transactional
     public void prepare(Long bookId, Long userId, List<Section> sections) {
-        var book = books.findOwnedCloudBookForUpdate(bookId, userId)
+        var book = books.findBookForIndexUpdate(bookId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cloud book not found"));
         if ("READY".equals(book.getParseStatus())) {
             return;
+        }
+
+        if (book.getSourceFilePath() != null) {
+            List<Chapters> existing = chapters.findByBookIdOrderByChapterIndexAsc(bookId);
+            if (!existing.isEmpty()) {
+                if (rag.rebuildIndexForBook(bookId, existing, book.getTitle()) == 0) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "No searchable text found");
+                }
+                book.setParseStatus("READY");
+                return;
+            }
         }
 
         var indices = new HashSet<Integer>();

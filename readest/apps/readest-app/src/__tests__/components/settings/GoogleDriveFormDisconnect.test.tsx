@@ -82,3 +82,11 @@ describe('GoogleDriveForm disconnect (#5062 regression)', () => {
     expect(useSettingsStore.getState().settings.webdav.serverUrl).toBe('https://dav.example.com');
   });
 });
+
+test('account-only management exposes authorization without file-sync or progress controls', () => {
+  render(<GoogleDriveForm accountOnly />);
+  expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
+  expect(screen.queryByText('Upload Book Files')).toBeNull();
+  expect(screen.queryByText('Sync now')).toBeNull();
+  expect(screen.queryByText('Sync Strategy')).toBeNull();
+});

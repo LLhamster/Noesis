@@ -52,6 +52,8 @@ export interface FileHead {
 export interface FileSyncProvider {
   /** Normalised root path: leading '/', no trailing slash (root === '/'). */
   readonly rootPath: string;
+  /** Book files and catalog only; account progress and annotations stay on the API backend. */
+  readonly booksOnly?: boolean;
 
   /** GET text. Resolves `null` when the path doesn't exist (404). */
   readText(path: string): Promise<string | null>;

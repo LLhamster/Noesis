@@ -117,3 +117,14 @@ describe('historical reading quote navigation', () => {
     expect(view.getCFI).toHaveBeenCalledWith(0, range);
   });
 });
+
+it.each([
+  'cloud-to-local',
+  'local-to-cloud',
+])('reuses file citations across independent shelves: %s', async (direction) => {
+  const { view } = makeView();
+  const hash = 'a'.repeat(32);
+  const saved = direction === 'cloud-to-local' ? `gdrive_${hash}` : hash;
+  const current = direction === 'cloud-to-local' ? hash : `gdrive_${hash}`;
+  expect(await openReadingQuote(view, { ...quote, bookFingerprint: saved }, current)).toBe('exact');
+});

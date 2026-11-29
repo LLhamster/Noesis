@@ -26,7 +26,7 @@ public interface BooksRepository extends JpaRepository<Books, Long> {
     Optional<Books> findBookForConversationUpdate(Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select book from Books book where book.id = :id and book.cloudOwnerId = :userId")
-    Optional<Books> findOwnedCloudBookForUpdate(Long id, Long userId);
+    @Query("select book from Books book where book.id = :id and (book.cloudDrivePath is not null or book.sourceFilePath is not null)")
+    Optional<Books> findBookForIndexUpdate(Long id);
     
 }

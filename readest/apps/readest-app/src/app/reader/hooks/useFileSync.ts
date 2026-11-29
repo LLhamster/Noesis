@@ -316,7 +316,7 @@ export const useFileSync = (bookKey: string) => {
 
     const pushedKinds: FileSyncBackendKind[] = [];
     for (const { kind, engine } of engines) {
-      if (!allowsPush(kind)) continue;
+      if (engine.booksOnly || !allowsPush(kind)) continue;
       const ps = sliceFor(kind);
       const wantProgress = ps?.syncProgress ?? true;
       const wantNotes = ps?.syncNotes ?? true;
@@ -435,7 +435,7 @@ export const useFileSync = (bookKey: string) => {
     const pulledKinds: FileSyncBackendKind[] = [];
 
     for (const { kind, engine } of engines) {
-      if (!allowsPull(kind)) continue;
+      if (engine.booksOnly || !allowsPull(kind)) continue;
       const ps = sliceFor(kind);
       const wantProgress = ps?.syncProgress ?? true;
       const wantNotes = ps?.syncNotes ?? true;
@@ -560,9 +560,10 @@ export const useFileSync = (bookKey: string) => {
   );
 
   const markDirtyAndSchedule = useCallback(() => {
+    if (engines.every(({ engine }) => engine.booksOnly)) return;
     dirtyRef.current = true;
     debouncedPush();
-  }, [debouncedPush]);
+  }, [debouncedPush, engines]);
 
   // Pull once on book open (waiting for a known location), then push if the
   // remote was empty so the per-book directory is created on first use. The

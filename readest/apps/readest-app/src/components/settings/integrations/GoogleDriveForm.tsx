@@ -42,7 +42,7 @@ const primaryButtonClass = clsx(
  * Activating turns Drive on; every other provider is left exactly as it was
  * (#5062).
  */
-const GoogleDriveForm: React.FC = () => {
+const GoogleDriveForm: React.FC<{ accountOnly?: boolean }> = ({ accountOnly = true }) => {
   const _ = useTranslation();
   const { settings, setSettings, saveSettings } = useSettingsStore();
   const { envConfig } = useEnv();
@@ -81,7 +81,11 @@ const GoogleDriveForm: React.FC = () => {
       const { accountLabel } = await runGoogleDriveConnect();
       // Only mark connected after the token persisted (runGoogleDriveConnect
       // throws if the keychain save fails).
-      await activate(accountLabel ?? undefined);
+      if (accountOnly) {
+        await persistGDrive({ accountLabel: accountLabel ?? undefined });
+      } else {
+        await activate(accountLabel ?? undefined);
+      }
       eventDispatcher.dispatch('toast', { type: 'info', message: _('Connected') });
     } catch (e) {
       console.warn('[gdrive] connect failed', e);
@@ -107,15 +111,17 @@ const GoogleDriveForm: React.FC = () => {
     eventDispatcher.dispatch('toast', { type: 'info', message: _('Disconnected') });
   };
 
-  if (isActive) {
+  if (isActive || (accountOnly && isConfigured)) {
     return (
       <div className='space-y-5'>
-        <FileSyncForm
-          kind='gdrive'
-          stored={stored}
-          persist={persistGDrive}
-          syncNowDisabled={sessionExpired}
-        />
+        {!accountOnly && (
+          <FileSyncForm
+            kind='gdrive'
+            stored={stored}
+            persist={persistGDrive}
+            syncNowDisabled={sessionExpired}
+          />
+        )}
         <div className='flex justify-end'>
           {sessionExpired ? (
             <button

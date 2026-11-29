@@ -47,7 +47,7 @@ afterEach(() => setBook(null));
 describe('getBookDataDestinations', () => {
   test('returns every enabled, unpaused file-sync backend', async () => {
     gateMock.mockReturnValue({ readest: false, backends: ['webdav', 'gdrive'], paused: false });
-    expect(await ids()).toEqual(['webdav', 'gdrive']);
+    expect(await ids()).toEqual(['webdav']);
   });
 
   test('skips a backend whose provider cannot be built', async () => {
@@ -55,7 +55,7 @@ describe('getBookDataDestinations', () => {
     createProviderMock.mockImplementation(async (kind: string) =>
       kind === 'webdav' ? null : { rootPath: '/' },
     );
-    expect(await ids()).toEqual(['gdrive']);
+    expect(await ids()).toEqual([]);
   });
 
   test('returns none while backends are paused', async () => {

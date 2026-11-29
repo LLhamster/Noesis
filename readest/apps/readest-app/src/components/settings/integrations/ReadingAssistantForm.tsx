@@ -20,6 +20,8 @@ import {
   type ReadingAssistantSession,
 } from '@/services/readingAssistant/client';
 import SubPageHeader from '../SubPageHeader';
+import ReadingAssistantStorage from './ReadingAssistantStorage';
+import ReadingAssistantBookSync from './ReadingAssistantBookSync';
 import { BoxedList, SectionTitle, SettingsRow, SettingsSelect, Tips } from '../primitives';
 
 interface ReadingAssistantFormProps {
@@ -39,6 +41,7 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
   const [importStatus, setImportStatus] = useState('');
   const [failedImports, setFailedImports] = useState<string[]>([]);
   const [importingCloud, setImportingCloud] = useState(false);
+  const [syncingBooks, setSyncingBooks] = useState(false);
   const [books, setBooks] = useState<RemoteBook[]>([]);
   const [page, setPage] = useState(0);
   const [hasNext, setHasNext] = useState(false);
@@ -229,7 +232,7 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
                   multiple
                   accept='.epub,application/epub+zip'
                   className='sr-only'
-                  disabled={importingCloud}
+                  disabled={importingCloud || syncingBooks}
                   onChange={(event) => void handleCloudImport(event)}
                 />
               </label>
@@ -250,9 +253,10 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
 
             <SettingsRow
               label={_('Storage target')}
-              description={_('Choose whether imported books stay local or upload to Google Drive')}
+              description={_('Choose the book location to sync with your backend.')}
             >
               <SettingsSelect
+                disabled={syncingBooks || importingCloud}
                 value={storageTarget}
                 onChange={handleStorageTargetChange}
                 ariaLabel={_('Storage target')}
@@ -262,6 +266,16 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
                 ]}
               />
             </SettingsRow>
+            <ReadingAssistantStorage
+              target={storageTarget}
+              disabled={syncingBooks || importingCloud}
+            />
+            <ReadingAssistantBookSync
+              target={storageTarget}
+              busy={importingCloud || busyBook !== null}
+              onBusyChange={setSyncingBooks}
+              onComplete={() => loadBooks(0)}
+            />
             {books.length === 0 && <SettingsRow label={_('No downloadable books on this page')} />}
             {books.map((book) => (
               <SettingsRow
@@ -272,7 +286,7 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
                 <button
                   type='button'
                   className='btn btn-contrast btn-sm shrink-0'
-                  disabled={busyBook !== null}
+                  disabled={busyBook !== null || syncingBooks}
                   onClick={() => void handleImport(book)}
                 >
                   {busyBook === book.id ? _('Importing...') : _('Import to Readest')}
@@ -310,7 +324,7 @@ const ReadingAssistantForm: React.FC<ReadingAssistantFormProps> = ({ onBack }) =
           <button
             type='button'
             className='btn btn-outline w-full'
-            disabled={importingCloud}
+            disabled={importingCloud || syncingBooks}
             onClick={handleDisconnect}
           >
             {_('Disconnect')}

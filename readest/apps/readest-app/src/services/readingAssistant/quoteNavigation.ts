@@ -1,3 +1,4 @@
+import { getReadingFileHash } from '@/services/cloudReadingSession';
 import type { FoliateView } from '@/types/view';
 
 export interface ReadingQuoteLocation {
@@ -49,7 +50,12 @@ export const openReadingQuote = async (
   fingerprint?: string,
 ): Promise<'exact' | 'chapter' | 'unavailable'> => {
   if (!view) return 'unavailable';
-  if (quote.quoteCfi && (!quote.bookFingerprint || quote.bookFingerprint === fingerprint)) {
+  if (
+    quote.quoteCfi &&
+    (!quote.bookFingerprint ||
+      (fingerprint &&
+        getReadingFileHash(quote.bookFingerprint) === getReadingFileHash(fingerprint)))
+  ) {
     try {
       const { index, anchor } = view.resolveCFI(quote.quoteCfi);
       const section = view.book.sections[index];

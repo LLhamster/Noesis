@@ -1,6 +1,9 @@
 'use client';
 
 import BookshelvesDialog from './components/BookshelvesDialog';
+import LibraryBookSources from './components/LibraryBookSources';
+import { localShelfBooks } from '@/services/cloudBooks';
+import type { BookStorageTarget } from '@/services/readingAssistant/library';
 
 import clsx from 'clsx';
 import * as React from 'react';
@@ -216,6 +219,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
   const { token, user } = useAuth();
+  const [bookSource, setBookSource] = useState<BookStorageTarget>('local');
+  const [availableLocalBooks, setAvailableLocalBooks] = useState<Book[]>([]);
   const {
     library: libraryBooks,
     libraryLoaded: libraryLoadedFromDisk,
@@ -232,6 +237,16 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setCheckOpenWithBooks,
     setCheckLastOpenBooks,
   } = useLibraryStore();
+  useEffect(() => {
+    let active = true;
+    if (appService)
+      void localShelfBooks(appService, libraryBooks).then((books) => {
+        if (active) setAvailableLocalBooks(books);
+      });
+    return () => {
+      active = false;
+    };
+  }, [appService, libraryBooks]);
   const _ = useTranslation();
   const { selectFiles } = useFileSelector(appService, _);
   const { safeAreaInsets: insets, isRoundedWindow } = useThemeStore();
@@ -1384,14 +1399,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     return groupBy === LibraryGroupByType.Group ? searchParams?.get('group') || '' : '';
   };
 
-  const handleImportBookToCloud = () => {
-    const { setRequestedPanel, setRequestedSubPage } = useSettingsStore.getState();
-    setRequestedPanel('Integrations');
-    setRequestedSubPage('reading-assistant');
-    setSettingsDialogOpen(true);
-  };
-
   const handleImportBooksFromFiles = async () => {
+    setBookSource('local');
     setIsSelectMode(false);
     console.log('Importing books from files...');
     if (appService?.isAndroidApp) {
@@ -2002,11 +2011,14 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         aria-label={_('Library Header')}
       >
         <LibraryHeader
+          allowFullText={bookSource === 'local'}
           isSelectMode={isSelectMode}
           isSelectAll={isSelectAll}
           onPullLibrary={pullLibrary}
-          onImportBooksFromFiles={handleImportBooksFromFiles}
-          onImportBookToCloud={handleImportBookToCloud}
+          onImportBooksFromFiles={() => {
+            setBookSource('local');
+            void handleImportBooksFromFiles();
+          }}
           onImportPastedText={() => setShowImportPastedText(true)}
           onImportBooksFromDirectory={
             appService?.canReadExternalDir ? handleImportBooksFromDirectory : undefined
@@ -2017,11 +2029,14 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           }
           onOpenCatalogManager={handleShowOPDSDialog}
           onOpenFeeds={handleShowFeeds}
-          onToggleSelectMode={() => handleSetSelectMode(!isSelectMode)}
+          onToggleSelectMode={() => {
+            setBookSource('local');
+            handleSetSelectMode(!isSelectMode);
+          }}
           onSelectAll={handleSelectAll}
           onDeselectAll={handleDeselectAll}
           searchQuery={librarySearchQuery}
-          searchTarget={librarySearchTarget}
+          searchTarget={bookSource === 'local' ? librarySearchTarget : 'books'}
           searchConfig={librarySearchConfig}
           onSearchConfigChange={handleSearchConfigChange}
           onSearchQueryChange={handleSearchQueryChange}
@@ -2048,12 +2063,19 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           max='100'
         />
       </div>
+      <LibraryBookSources
+        query={librarySearchQuery}
+        source={bookSource}
+        onSourceChange={setBookSource}
+        bottomInset={appService.hasSafeAreaInset ? insets.bottom * 0.33 : 0}
+      />
       {(loading || isSyncing) && (
         <div className='fixed inset-0 z-50 flex items-center justify-center'>
           <Spinner loading />
         </div>
       )}
-      {librarySearchTarget === 'text' &&
+      {bookSource === 'local' &&
+        librarySearchTarget === 'text' &&
         !librarySearchQuery.trim() &&
         librarySearchHistory.length > 0 && (
           <div className='relative my-1 flex shrink-0 items-center px-4 sm:px-6'>
@@ -2117,7 +2139,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           </div>
         </div>
       )}
-      {currentVirtualGroup && (
+      {bookSource === 'local' && currentVirtualGroup && (
         <GroupHeader
           groupBy={currentVirtualGroup.groupBy}
           groupName={currentVirtualGroup.groupName}
@@ -2125,8 +2147,11 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         />
       )}
       <BookshelvesDialog />
-      {showBookshelf && (
-        <div aria-label={_('Your Bookshelf')} className='flex min-h-0 grow flex-col'>
+      {bookSource === 'local' && showBookshelf && (
+        <div
+          aria-label={_('Your Bookshelf')}
+          className='flex min-h-0 grow flex-col [&_.show-cloud-button]:hidden'
+        >
           <div
             ref={containerRef}
             className={clsx(
@@ -2140,7 +2165,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           >
             <DropIndicator />
             <Bookshelf
-              libraryBooks={libraryBooks}
+              libraryBooks={availableLocalBooks}
               isSelectMode={isSelectMode}
               isSelectAll={isSelectAll}
               isSelectNone={isSelectNone}
@@ -2171,7 +2196,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           anchor={importMenuAnchor}
           onClose={() => setImportMenuAnchor(null)}
           onImportBooksFromFiles={handleImportBooksFromFiles}
-          onImportBookToCloud={handleImportBookToCloud}
           onImportPastedText={() => setShowImportPastedText(true)}
           onImportBooksFromDirectory={
             appService?.canReadExternalDir ? handleImportBooksFromDirectory : undefined

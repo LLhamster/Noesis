@@ -1,3 +1,5 @@
+import { clearCloudBooksCache } from '@/services/cloudBooksMemory';
+import { invalidateCloudReadingSessions } from '@/services/cloudReadingSession';
 /**
  * Wire the platform OAuth runner + env client id + keychain into the
  * {@link connectGoogleDrive} orchestration, so the settings UI's Connect button
@@ -52,6 +54,7 @@ export const runGoogleDriveConnect = async (): Promise<ConnectGoogleDriveResult>
   // The memoised provider holds the previous connection's auth (and its
   // path->id cache, which is account-scoped under drive.file); a (re)connect
   // must not keep serving it.
+  clearCloudBooksCache();
   resetFileSyncProviderCache();
   // Web: full-page redirect to Google (the popup/GIS path is broken by the
   // app's COOP). This navigates away and never resolves — the token returns to
@@ -78,16 +81,20 @@ export const runGoogleDriveConnect = async (): Promise<ConnectGoogleDriveResult>
   if (!persistence) {
     throw new Error('Google Drive requires a Readest app build with secure storage');
   }
-  return connectGoogleDrive({
+  const result = await connectGoogleDrive({
     clientId,
     fetchFn: resolveFetch(),
     persistence,
     runOAuth: resolveOAuthRunner(),
   });
+  invalidateCloudReadingSessions();
+  return result;
 };
 
 /** Forget the stored Drive token (the settings flag is cleared by the caller). */
 export const runGoogleDriveDisconnect = async (): Promise<void> => {
+  invalidateCloudReadingSessions();
+  clearCloudBooksCache();
   resetFileSyncProviderCache();
   if (isWebAppPlatform()) {
     clearWebDriveToken();

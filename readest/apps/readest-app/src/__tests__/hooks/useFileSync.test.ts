@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor as waitForWithOptions } from '@testing-library/react';
 import type { Book, BookConfig, BookNote } from '@/types/book';
 import type { SystemSettings } from '@/types/settings';
+import { createFileSyncProvider } from '@/services/sync/file/providerRegistry';
 import type { FileSyncBackendKind } from '@/services/sync/file/providerRegistry';
 import { FileSyncError } from '@/services/sync/file/provider';
 import { eventDispatcher } from '@/utils/event';
@@ -29,7 +30,11 @@ const pushBookFile = vi.fn(async (_book: Book) => ({ uploaded: true }));
 const pushBookCover = vi.fn(async (_book: Book) => ({ uploaded: true }));
 
 vi.mock('@/services/sync/file/engine', () => ({
-  FileSyncEngine: vi.fn(function (this: Record<string, unknown>) {
+  FileSyncEngine: vi.fn(function (
+    this: Record<string, unknown>,
+    provider: { booksOnly?: boolean },
+  ) {
+    this['booksOnly'] = provider.booksOnly;
     this['pushBookConfig'] = pushBookConfig;
     this['pullBookConfig'] = pullBookConfig;
     this['pushBookFile'] = pushBookFile;
@@ -483,4 +488,18 @@ describe('useFileSync review fixes', () => {
     expect(pushBookConfig).toHaveBeenCalledTimes(4);
     expect(saveSettingsMock).toHaveBeenCalledTimes(1);
   });
+});
+
+test('Google book-only mode never pushes or pulls account config, including manual triggers', async () => {
+  routing.backends = ['gdrive'];
+  settingsState.settings.googleDrive = { enabled: true, syncBooks: true };
+  vi.mocked(createFileSyncProvider).mockResolvedValueOnce({ booksOnly: true } as never);
+  const { result } = renderHook(() => useFileSync('h1-view1'));
+  await waitFor(() => expect(pushBookFile).toHaveBeenCalled());
+  await act(async () => {
+    await result.current.pushNow();
+    await result.current.pullNow();
+  });
+  expect(pushBookConfig).not.toHaveBeenCalled();
+  expect(pullBookConfig).not.toHaveBeenCalled();
 });

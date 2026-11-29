@@ -1164,3 +1164,41 @@ describe('FileSyncEngine — ensureDir session cache', () => {
     expect(maxInFlightReadest).toBe(1);
   });
 });
+
+test('book-only providers never read or write progress and annotation config', async () => {
+  const readText = vi.fn(async () => null);
+  const writeText = vi.fn(async () => {});
+  const ensureDir = vi.fn(async () => {});
+  const provider = { ...fakeProvider({ readText, writeText, ensureDir }), booksOnly: true };
+  const engine = new FileSyncEngine(provider, fakeStore());
+  const book = makeBook('shared');
+  const config: BookConfig = { updatedAt: 1, booknotes: [], location: 'account-private-cfi' };
+  expect(await engine.pullBookConfig(book, config)).toEqual({ applied: false });
+  await engine.pushBookConfig(book, config, 'device');
+  expect(readText).not.toHaveBeenCalled();
+  expect(writeText).not.toHaveBeenCalled();
+  expect(ensureDir).not.toHaveBeenCalled();
+});
+
+test('book-only catalogs strip reading progress and status on both upload and download', async () => {
+  const book = makeBook('shared', {
+    progress: [3, 10],
+    readingStatus: 'reading',
+    readingStatusUpdatedAt: 20,
+  });
+  const index = makeIndex([book]);
+  const writeText = vi.fn(async (_path: string, _body: string) => {});
+  const provider = {
+    ...fakeProvider({ readText: async () => JSON.stringify(index), writeText }),
+    booksOnly: true,
+  };
+  const engine = new FileSyncEngine(provider, fakeStore());
+  const pulled = await engine.pullLibraryIndex();
+  expect(pulled?.books[0]?.progress).toBeUndefined();
+  expect(pulled?.books[0]?.readingStatus).toBeUndefined();
+  await engine.pushLibraryIndex(index);
+  const uploaded = JSON.parse(writeText.mock.calls[0]![1]) as RemoteLibraryIndex;
+  expect(uploaded.books[0]?.progress).toBeUndefined();
+  expect(uploaded.books[0]?.readingStatusUpdatedAt).toBeUndefined();
+  expect(book.progress).toEqual([3, 10]);
+});

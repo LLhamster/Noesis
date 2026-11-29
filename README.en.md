@@ -11,7 +11,7 @@
 <p>
   <a href="#quick-start">Quick start</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="reading_assistant/VERSION">v0.3.12</a>
+  <a href="reading_assistant/VERSION">v0.3.18</a>
 </p>
 
 </div>
@@ -19,7 +19,7 @@
 Noesis is an intelligent reading and memory system built on [Readest](readest/README.md). Its Java backend brings book indexing, source-grounded Q&A, and account-linked notes into the reading workflow.
 
 > **Try it in the reader**  
-> Connect Google Drive, then import a batch of EPUBs from the library. Prepare the AI index for one of those books, open it, and select a passage to ask about.
+> Connect Google Drive, select the cloud shelf from the bottom navigation, sync its books and AI indexes, then click a cover to read and ask about selected text.
 
 ## Reader preview
 
@@ -37,8 +37,8 @@ Noesis is an intelligent reading and memory system built on [Readest](readest/RE
 
 | Feature | How to use it |
 | :--- | :--- |
-| Batch cloud import | Select **+ → Import to cloud** in the library and choose multiple EPUBs. Readest checks each book for duplicates and reports imports, skips, and failures. |
-| Cross-device library | Enable Google Drive sync to add cloud imports to the regular Readest library. Other devices can sync the catalog and download books on demand. |
+| Batch cloud import | Import EPUBs from Integrations. Readest checks each book for duplicates and reports imports, skips, and failures. |
+| Cross-device library | Switch between independent local and Google Drive shelves. Read cloud EPUBs online in memory, or explicitly upload and download copies. |
 | Source-grounded AI assistance | Prepare an AI index for a cloud book in the remote library. In the reader, open **Notebook → AI** to ask about a chapter or selected text and see the retrieved sources. |
 | Continuous conversations and streaming answers | Save and switch conversations per book, pin the panel for successive selections, choose quick or deep mode, stop an answer while it streams, and jump from a historical quote to the text and back. |
 | Account-linked notes | Edit or delete notes in the AI panel. Reopening the book loads the notes for your account and preserves their locations in the text. |
@@ -84,7 +84,7 @@ These steps are for local macOS development. Start Docker Desktop and make sure 
    pnpm tauri dev
    ```
 
-3. In Readest, open **Settings → Integrations → Reading Assistant**, connect to `http://localhost:8080`, and sign in. To import books to the cloud, authorize Google Drive under **Integrations → Cloud Sync**, then use **+ → Import to cloud** in the library.
+3. In Readest, open **Settings → Integrations → Reading Assistant**, connect to `http://localhost:8080`, and sign in. Choose local storage or authorize Google Drive on that page, then click **Sync books to backend** to register EPUB files and prepare missing AI indexes.
 
 For app packaging, mobile debugging, and everyday use, see the [startup guide (Chinese)](STARTUP_GUIDE.md).
 
@@ -101,11 +101,11 @@ Noesis maintains the client and backend in a single Git repository.
 
 | Area | Status |
 | :--- | :--- |
-| Current integration version | `v0.3.12`, fixing cloud imports from reader settings with explicit EPUB format validation |
-| Code verification | All 14,585 client tests and 39 browser tests passed; TypeScript and lint passed. Backend baseline: v0.3.6. |
+| Current integration version | `v0.3.18`, progressive cloud shelf discovery: read available books while the remaining catalog loads |
+| Code verification | 14,606 client tests, 365 backend checks and 32 storage/dialog browser checks passed; TypeScript and lint passed. See the version record for skips and manual verification limits. |
 | End-to-end acceptance | Model transport streaming/cancellation and reopened-EPUB quote navigation were verified automatically. macOS UI, complete quick/deep flows, Google Drive, and two-device acceptance remain pending. |
 
-[Version marker](reading_assistant/VERSION) · [v0.3.12 delivery and verification record (Chinese)](readest/docs/reading-assistant/v0.3.12.md)
+[Version marker](reading_assistant/VERSION) · [v0.3.18 delivery and verification record (Chinese)](readest/docs/reading-assistant/v0.3.18.md)
 
 ## Credits and license
 

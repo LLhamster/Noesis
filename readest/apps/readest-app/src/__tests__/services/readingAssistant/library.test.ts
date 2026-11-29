@@ -110,7 +110,7 @@ describe('Reading Assistant remote library', () => {
         await file.arrayBuffer(),
         'application/epub+zip',
       );
-      expect(handler).toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
       expect(getReadingAssistantBookId(hash)).toBe(3);
     } finally {
       eventDispatcher.off('import-book-files', handler);
@@ -260,7 +260,7 @@ describe('Reading Assistant remote library', () => {
     }
   });
 
-  it('persists storage target selection and uploads book file to Google Drive when target is gdrive', async () => {
+  it('downloads to the local shelf without mirroring back to Google Drive', async () => {
     const baseUrl = ['http:', '//localhost:8080'].join('');
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
@@ -297,15 +297,8 @@ describe('Reading Assistant remote library', () => {
     try {
       await importReadingAssistantBook(book);
       expect(getReadingAssistantBookId(hash)).toBe(5);
-      expect(ensureDir).toHaveBeenCalledWith([
-        '/Readest',
-        '/Readest/books',
-        `/Readest/books/${hash}`,
-      ]);
-      expect(writeBinary).toHaveBeenCalledWith(
-        `/Readest/books/${hash}/SharedBook.epub`,
-        new Uint8Array([80, 75]).buffer,
-      );
+      expect(ensureDir).not.toHaveBeenCalled();
+      expect(writeBinary).not.toHaveBeenCalled();
     } finally {
       eventDispatcher.off('import-book-files', successHandler);
     }

@@ -27,11 +27,35 @@ class CloudBookImportServiceTest {
     private final String hash = "a".repeat(64);
 
     @Test
+    void doesNotTreatSampleMetadataWithoutAFileAsAnImportedBook() {
+        Books sample = new Books();
+        sample.setTitle("Example");
+        sample.setAuthor("Writer");
+        when(books.findAll()).thenReturn(List.of(sample));
+        when(imports.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        assertEquals(Status.READY, service.prepare(1L, UUID.randomUUID(), "Example", "Writer", hash).status());
+    }
+
+    @Test
+    void anotherAccountReusesTheSameCloudFileWithoutRegisteringItAgain() {
+        Books book = new Books();
+        book.setId(7L);
+        book.setCloudOwnerId(1L);
+        book.setCloudDrivePath("/Readest/books/shared/book.epub");
+        when(books.findBySourceHash(hash)).thenReturn(Optional.of(book));
+        var result = service.prepare(2L, UUID.randomUUID(), "Example", "Writer", hash);
+        assertEquals(Status.EXISTS, result.status());
+        assertEquals(7L, result.bookId());
+        verifyNoInteractions(imports);
+    }
+
+    @Test
     void reusesAnExistingEditionBeforeReserving() {
         Books book = new Books();
         book.setId(7L);
         book.setTitle("看见（第２版）");
         book.setAuthor("柴静");
+        book.setCloudDrivePath("/Readest/books/shared/book.epub");
         when(books.findAll()).thenReturn(List.of(book));
 
         var result = service.prepare(1L, UUID.randomUUID(), "看见", "柴静", hash);

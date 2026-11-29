@@ -11,7 +11,7 @@
 <p>
   <a href="STARTUP_GUIDE.md">启动指南</a> ·
   <a href="#系统架构">系统架构</a> ·
-  <a href="reading_assistant/VERSION">v0.3.12</a>
+  <a href="reading_assistant/VERSION">v0.3.18</a>
 </p>
 
 </div>
@@ -19,7 +19,7 @@
 Noesis 是一个智能阅读与认知记忆系统，基于 [Readest](readest/README.md) 提供跨端阅读体验，并通过 Java 后端将书籍索引、基于原文的问答和账号笔记接入阅读流程。
 
 > **体验流程**  
-> 连接 Google Drive 后，从书库批量导入 EPUB。选择一本云端书籍准备 AI 索引，再打开阅读器，划选一段原文并提问。
+> 连接 Google Drive 后，在首页底部切换云端书库，点击同步图标准备书籍与 AI 索引，再点击书封阅读、划选原文并提问。
 
 ## 阅读器预览
 
@@ -37,8 +37,8 @@ Noesis 是一个智能阅读与认知记忆系统，基于 [Readest](readest/REA
 
 | 功能 | 使用方式 |
 | :--- | :--- |
-| 批量云端导入 | 在书库点「+ → 导入到云端」，一次选取多个 EPUB。逐本查重，汇报成功、跳过和失败的结果 |
-| 跨设备书库 | 开启 Google Drive 同步后，云端导入的书进入 Readest 原有书库。其他设备可同步书目并按需下载原文件 |
+| 批量云端导入 | 在集成页选择多个 EPUB 导入云端，逐本查重并汇报成功、跳过和失败的结果 |
+| 跨设备书库 | 首页切换本地／云端书架；Google Drive 在线阅读不持久保存本地副本，可手动上传或下载 |
 | 基于原文的 AI 助读 | 在远程书库对云端书籍准备 AI 索引，再从阅读器的「笔记本 → AI」按章节或划词提问，查看检索来源 |
 | 连续助读与流式回答 | 按书保存和切换会话，固定面板后连续划词提问；选择快速或深度模式，逐步查看回答并随时停止；从历史引用跳回原文，再返回阅读位置 |
 | 账号笔记 | 在助读面板编辑和删除笔记。重新打开同一本书时读取账号对应的笔记，保留原文位置 |
@@ -52,7 +52,7 @@ flowchart LR
     API["Spring Boot API"]
     DB["MySQL"]
     Search["Elasticsearch"]
-    App <-->|"EPUB 与书库同步"| Drive
+    App <-->|"在线读取／手动传输 EPUB"| Drive
     App <-->|"书目、笔记与 AI 问答"| API
     API -->|"书籍记录与账号数据"| DB
     API -->|"正文索引与检索"| Search
@@ -84,7 +84,7 @@ flowchart LR
    pnpm tauri dev
    ```
 
-3. 在 Readest 打开 **设置 → 集成 → Reading Assistant**，使用 `http://localhost:8080` 连接后端并登录。要导入云端书籍，在 **集成 → 云同步 → Google Drive** 完成授权，再从书库「+」进入云端导入。
+3. 在 Readest 打开 **设置 → 集成 → Reading Assistant**，使用 `http://localhost:8080` 连接后端并登录。在该页面选择本地或 Google Drive 存储位置，Google Drive 先完成账号授权；首页右侧同步图标仅同步当前书库的 EPUB 并准备缺失的 AI 索引。上传与下载位于集成页的“书籍传输”。
 
 客户端打包、移动端调试和日常使用见 [启动指南](STARTUP_GUIDE.md)。
 
@@ -101,11 +101,11 @@ Noesis 在同一个 Git 仓库中维护客户端与后端。
 
 | 范围 | 状态 |
 | :--- | :--- |
-| 当前集成版本 | `v0.3.12`，修复阅读页设置中的云端导入，明确 EPUB 格式限制 |
-| 代码验证 | 客户端全量 14,585 项、浏览器 39 项及助读／导入专项 32 项通过，TypeScript／lint 通过；后端基线见 v0.3.6 |
+| 当前集成版本 | `v0.3.18`，云端书目渐进显示，先加载的书籍可先阅读，保留独立书库与内存缓存 |
+| 代码验证 | 客户端全量 14,606 项、后端回归 365 项、存储位置与迁移窗口浏览器 32 项通过，TypeScript／lint 通过；跳过项及实测限制见版本记录 |
 | 端到端验收 | 模型通道流式输出／取消、EPUB 重开后引用定位已自动验证；macOS 界面、快速／深度完整链路、Google Drive 与双设备仍待实测 |
 
-[当前版本标记](reading_assistant/VERSION) · [v0.3.12 交付与验证记录](readest/docs/reading-assistant/v0.3.12.md)
+[当前版本标记](reading_assistant/VERSION) · [v0.3.18 交付与验证记录](readest/docs/reading-assistant/v0.3.18.md)
 
 
 ## 致谢与许可

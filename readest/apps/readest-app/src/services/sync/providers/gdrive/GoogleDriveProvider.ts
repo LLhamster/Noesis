@@ -925,6 +925,7 @@ export const createGoogleDriveProvider = (
   const impl = new DriveProviderImpl(auth, fetchFn, options.sleep);
   const provider: FileSyncProvider = {
     rootPath: impl.rootPath,
+    booksOnly: true,
     readText: (path) => wrap(() => impl.readText(path)),
     readBinary: (path) => wrap(() => impl.readBinary(path)),
     head: (path) => wrap(() => impl.head(path)),

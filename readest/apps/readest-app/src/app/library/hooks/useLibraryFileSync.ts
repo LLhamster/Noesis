@@ -38,7 +38,23 @@ export const useLibraryFileSync = () => {
   const libraryLoaded = useLibraryStore((s) => s.libraryLoaded);
   const { userProfilePlan } = useQuotaStats();
 
-  const hasBackends = getActiveFileSyncBackends(settings, userProfilePlan ?? 'free').length > 0;
+  const backends = getActiveFileSyncBackends(settings, userProfilePlan ?? 'free');
+  const hasBackends = backends.length > 0;
+  const booksOnly = hasBackends && backends.every((kind) => kind === 'gdrive');
+  const libraryChange = useMemo(() => {
+    if (!booksOnly) return library;
+    const books = library.map((book) => {
+      const { updatedAt: _updatedAt, ...copy } = book;
+      delete copy.progress;
+      delete copy.readingStatus;
+      delete copy.readingStatusUpdatedAt;
+      delete copy.lastUpdated;
+      delete copy.syncedAt;
+      delete copy.uploadedAt;
+      return copy;
+    });
+    return JSON.stringify(books.sort((a, b) => a.hash.localeCompare(b.hash)));
+  }, [library, booksOnly]);
 
   // Keep one stable debounced trigger that always calls the latest pass (via
   // ref), so it isn't recreated — and lost — on every settings change.
@@ -47,11 +63,10 @@ export const useLibraryFileSync = () => {
   const debouncedSync = useMemo(() => debounce(() => passRef.current(), SYNC_DEBOUNCE_MS), []);
   useEffect(() => () => debouncedSync.cancel(), [debouncedSync]);
 
-  // Library changes — import (adds a row), delete (sets deletedAt), book close
-  // (bumps updatedAt) — all mutate `library`, so this single effect covers them
-  // plus the initial load pull.
+  // Google sync responds to book changes, excluding reading and sync timestamps.
+  // Other providers keep their existing library-change trigger.
   useEffect(() => {
     if (!hasBackends || !libraryLoaded) return;
     debouncedSync();
-  }, [library, libraryLoaded, hasBackends, debouncedSync]);
+  }, [libraryChange, libraryLoaded, hasBackends, debouncedSync]);
 };

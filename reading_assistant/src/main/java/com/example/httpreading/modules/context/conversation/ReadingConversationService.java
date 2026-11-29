@@ -41,7 +41,7 @@ public class ReadingConversationService {
 
     @Transactional
     public List<ConversationView> list(Long userId, Long bookId) {
-        requireBook(books.findBookForConversationUpdate(bookId).orElse(null), userId);
+        requireBook(books.findBookForConversationUpdate(bookId).orElse(null));
         String key = "reading:" + userId + ":" + bookId;
         String defaultId = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
         if (!conversations.existsById(defaultId)) {
@@ -53,7 +53,7 @@ public class ReadingConversationService {
 
     @Transactional
     public ConversationView create(Long userId, Long bookId) {
-        requireBook(books.findById(bookId).orElse(null), userId);
+        requireBook(books.findById(bookId).orElse(null));
         return view(create(userId, bookId, UUID.randomUUID().toString(), false));
     }
 
@@ -137,13 +137,13 @@ public class ReadingConversationService {
     }
 
     private ReadingConversation requireConversation(Long userId, Long bookId, String id) {
-        requireBook(books.findById(bookId).orElse(null), userId);
+        requireBook(books.findById(bookId).orElse(null));
         return conversations.findByIdAndUserIdAndBookId(id, userId, bookId)
             .orElseThrow(() -> ErrorCode.RESOURCE_NOT_FOUND.toException());
     }
 
-    private static void requireBook(Books book, Long userId) {
-        if (book == null || (book.getCloudOwnerId() != null && !book.getCloudOwnerId().equals(userId))) {
+    private static void requireBook(Books book) {
+        if (book == null) {
             throw ErrorCode.BOOK_NOT_FOUND.toException();
         }
     }

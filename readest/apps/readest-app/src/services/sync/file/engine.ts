@@ -249,6 +249,10 @@ export class FileSyncEngine {
     private readonly store: LocalStore,
   ) {}
 
+  get booksOnly(): boolean {
+    return this.provider.booksOnly === true;
+  }
+
   /**
    * Directories already created (or confirmed to exist) during this engine
    * instance's sync session. The engine passes the FULL ancestor chain
@@ -299,6 +303,7 @@ export class FileSyncEngine {
    * effects here). `applied: false` when the remote file is absent/malformed.
    */
   async pullBookConfig(book: Book, localConfig: BookConfig): Promise<PullResult> {
+    if (this.provider.booksOnly) return { applied: false };
     const path = buildBookConfigPath(this.provider.rootPath, book.hash);
     const remote = parseRemotePayload(await this.provider.readText(path));
     if (!remote) return { applied: false };
@@ -318,6 +323,7 @@ export class FileSyncEngine {
    * mechanism.
    */
   async pushBookConfig(book: Book, config: BookConfig, deviceId: string): Promise<void> {
+    if (this.provider.booksOnly) return;
     const dirPath = buildBookDirPath(this.provider.rootPath, book.hash);
     const path = buildBookConfigPath(this.provider.rootPath, book.hash);
     const dirs = [...ancestorsOf(`${dirPath}/.placeholder`), dirPath];
@@ -507,17 +513,32 @@ export class FileSyncEngine {
     return true;
   }
 
+  private catalogForProvider(index: RemoteLibraryIndex): RemoteLibraryIndex {
+    if (!this.booksOnly) return index;
+    return {
+      ...index,
+      books: index.books.map((book) => {
+        const copy = { ...book };
+        delete copy.progress;
+        delete copy.readingStatus;
+        delete copy.readingStatusUpdatedAt;
+        return copy;
+      }),
+    };
+  }
+
   /** GET + parse the shared library.json index, or null when absent/malformed. */
   async pullLibraryIndex(): Promise<RemoteLibraryIndex | null> {
     const path = buildLibraryPath(this.provider.rootPath);
-    return parseRemoteLibraryIndex(await this.provider.readText(path));
+    const index = parseRemoteLibraryIndex(await this.provider.readText(path));
+    return index ? this.catalogForProvider(index) : null;
   }
 
   /** PUT the shared library.json index, creating its parent dirs. */
   async pushLibraryIndex(index: RemoteLibraryIndex): Promise<void> {
     const path = buildLibraryPath(this.provider.rootPath);
     await this.ensureDirs(ancestorsOf(path));
-    await this.provider.writeText(path, JSON.stringify(index));
+    await this.provider.writeText(path, JSON.stringify(this.catalogForProvider(index)));
   }
 
   /**

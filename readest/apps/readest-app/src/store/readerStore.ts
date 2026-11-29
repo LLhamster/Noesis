@@ -1,4 +1,10 @@
+import {
+  getCloudReadingSession,
+  isCloudReadingId,
+  releaseCloudReadingSession,
+} from '@/services/cloudReadingSession';
 import { create } from 'zustand';
+import { eventDispatcher } from '@/utils/event';
 
 import {
   BookContent,
@@ -165,6 +171,19 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
     // store's current token. Local books keep their cache for instant reopens.
     const id = key.split('-')[0]!;
     if (Object.keys(get().viewStates).some((k) => k.split('-')[0] === id)) return;
+    if (isCloudReadingId(id)) {
+      const data = useBookDataStore.getState().getBookData(id);
+      eventDispatcher.dispatch('tts-stop', { bookKey: key });
+      try {
+        void Promise.resolve(data?.bookDoc?.destroy?.()).catch((error) =>
+          console.warn('Cloud document cleanup failed', error),
+        );
+      } catch (error) {
+        console.warn('Cloud document cleanup failed', error);
+      }
+      useBookDataStore.getState().clearBookData(id);
+      releaseCloudReadingSession(id);
+    }
     const book = useLibraryStore.getState().getBookByHash(id);
     if (book && isAbsEbook(book)) useBookDataStore.getState().clearBookData(id);
   },
@@ -213,7 +232,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       const appService = await envConfig.getAppService();
       const { settings } = useSettingsStore.getState();
       const { getBookByHash, library } = useLibraryStore.getState();
-      const book = getBookByHash(id);
+      const book = getCloudReadingSession(id)?.book ?? getBookByHash(id);
       if (!book) {
         console.error(
           `Book ${id} not found in library (size=${library.length}); likely the in-memory entry was dropped by a library reload.`,
@@ -298,7 +317,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       // Import annotations from third-party readers on first open. The
       // module import was already kicked off above; providers still run
       // here so the merged config lands before the first render.
-      if (bookDoc.metadata.identifier) {
+      if (!isCloudReadingId(id) && bookDoc.metadata.identifier) {
         const { getAnnotationProviders } = await annotationImportPromise;
         for (const provider of getAnnotationProviders()) {
           if (provider.isAvailable(appService)) {
@@ -319,13 +338,14 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
       // Load cached book navigation (TOC + section fragments) or compute and persist.
       // Feed manifests grow between opens, so feed books always recompute instead.
       if (book.format === 'EPUB' && bookDoc.rendition?.layout !== 'pre-paginated') {
-        const cachedNav = isFeed ? null : await appService.loadBookNav(book);
+        const cachedNav =
+          isFeed || isCloudReadingId(id) ? null : await appService.loadBookNav(book);
         if (isBookNavCacheCurrent(cachedNav) && process.env.NODE_ENV === 'production') {
           hydrateBookNav(bookDoc, cachedNav);
         } else {
           const freshNav = await computeBookNav(bookDoc);
           hydrateBookNav(bookDoc, freshNav);
-          if (!isFeed) {
+          if (!isFeed && !isCloudReadingId(id)) {
             try {
               await appService.saveBookNav(book, freshNav);
             } catch (e) {
@@ -376,6 +396,10 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
 
       const isFixedLayout =
         bookDoc.rendition?.layout === 'pre-paginated' || FIXED_LAYOUT_FORMATS.has(book.format);
+      if (isCloudReadingId(id) && getCloudReadingSession(id)?.file !== file) {
+        void bookDoc.destroy?.();
+        throw new Error('Connect to Google Drive to read cloud books.');
+      }
       const newBookData: BookData = { id, book, file, config, bookDoc, docFormat, isFixedLayout };
       useBookDataStore.setState((state) => ({
         booksData: {

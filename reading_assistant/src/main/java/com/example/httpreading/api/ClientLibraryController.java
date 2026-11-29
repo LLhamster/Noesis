@@ -85,10 +85,10 @@ public class ClientLibraryController {
             .filter(book -> (book.getSourceFilePath() != null
                     && ("epub".equalsIgnoreCase(book.getSourceFormat())
                         || "pdf".equalsIgnoreCase(book.getSourceFormat())))
-                || (book.getCloudDrivePath() != null && userId.equals(book.getCloudOwnerId())))
+                || book.getCloudDrivePath() != null)
             .map(book -> new BookSummary(book.getId(), book.getTitle(), book.getAuthor(),
                 book.getSourceFormat().toLowerCase(java.util.Locale.ROOT), book.getCloudDrivePath(),
-                book.getCloudDrivePath() != null && "READY".equals(book.getParseStatus())))
+                "READY".equals(book.getParseStatus())))
             .toList();
         return CommonResponse.success(new BookPage(books, result.hasNext()));
     }

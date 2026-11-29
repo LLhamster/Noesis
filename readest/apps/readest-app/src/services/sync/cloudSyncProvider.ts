@@ -146,7 +146,7 @@ export const getActiveFileSyncBackends = (
   plan?: UserPlan,
 ): FileSyncBackendKind[] => {
   const gate = resolveCloudSyncGate(settings, plan);
-  return gate.paused ? [] : gate.backends;
+  return gate.paused ? [] : gate.backends.filter((kind) => kind !== 'gdrive');
 };
 
 /**

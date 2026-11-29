@@ -316,3 +316,8 @@ describe('resolveCloudSyncGate — cached customization entitlement', () => {
     expect(isCloudSyncAllowed).toHaveBeenCalledWith('free', false);
   });
 });
+
+test('Google Drive is an independent bookshelf, never an automatic file mirror', () => {
+  const settings = makeSettings({ googleDrive: { enabled: true } } as Partial<SystemSettings>);
+  expect(getActiveFileSyncBackends(settings, 'plus')).toEqual([]);
+});

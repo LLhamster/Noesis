@@ -1,4 +1,9 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  createCloudReadingSession,
+  invalidateCloudReadingSessions,
+} from '@/services/cloudReadingSession';
+import type { Book } from '@/types/book';
 import { BaseDir, FileSystem, ResolvedPath } from '@/types/system';
 import { DatabaseOpts, DatabaseService } from '@/types/database';
 import { SchemaType } from '@/services/database/migrate';
@@ -211,11 +216,35 @@ describe('BaseAppService', () => {
   let mockFs: FileSystem;
 
   beforeEach(() => {
+    invalidateCloudReadingSessions();
     vi.clearAllMocks();
     mockFs = createMockFs();
     service = new TestAppService(mockFs);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  test('reads an online cloud session from memory without opening a local book file', async () => {
+    const file = new File(['epub'], 'cloud.epub');
+    const book = createCloudReadingSession({
+      book: {
+        hash: 'original',
+        format: 'EPUB',
+        title: 'Cloud',
+        author: '',
+        createdAt: 0,
+        updatedAt: 0,
+      } as Book,
+      file,
+      sourceHash: 'a'.repeat(32),
+      cloudPath: '/Readest/books/a/cloud.epub',
+      account: 'reader@example.test',
+    });
+    const content = await service.loadBookContent(book);
+    expect(content.file).toBe(file);
+    expect(mockFs.openFile).not.toHaveBeenCalled();
+    invalidateCloudReadingSessions();
+    await expect(service.loadBookContent(book)).rejects.toThrow('Connect to Google Drive');
   });
 
   afterEach(() => {

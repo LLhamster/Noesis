@@ -32,6 +32,7 @@ export const getBookDataDestinations = async (
   }
   if (!gate.paused) {
     for (const backend of gate.backends) {
+      if (backend === 'gdrive') continue;
       const provider = await createFileSyncProvider(backend, settings).catch(() => null);
       if (provider) destinations.push(createFileSyncDestination(backend, provider));
     }
