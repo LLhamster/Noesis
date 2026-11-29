@@ -115,4 +115,15 @@ class ReadingAnnotationServiceTest {
         assertEquals("epubcfi(/6/6!/4/2:0)", response.cfi());
         assertEquals("关键概念", response.noteContent());
     }
+
+    @Test
+    void cfiAnnotationDoesNotRequireParsedChapterAndSupportsVioletSquiggly() {
+        var response = service.create(7L, 46L, 1,
+            new CreateRequest("重点句子", 0, 4, null, null, "violet", "squiggly", "我的笔记", "epubcfi(/6/4!/4/2)"));
+
+        assertEquals(12L, response.id());
+        assertEquals("violet", response.color());
+        assertEquals("squiggly", response.markStyle());
+        assertEquals("epubcfi(/6/4!/4/2)", response.cfi());
+    }
 }

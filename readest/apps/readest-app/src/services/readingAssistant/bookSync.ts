@@ -2,12 +2,8 @@ import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import env, { isTauriAppPlatform } from '@/services/environment';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
 import { getReadingAssistantSession, ReadingAssistantError } from './client';
-import {
-  listReadingAssistantBooks,
-  saveReadingAssistantBookId,
-  type BookStorageTarget,
-} from './library';
-import { extractCloudBookSections, readCloudImportMetadata } from './bookMetadata';
+import { saveReadingAssistantBookId, type BookStorageTarget } from './library';
+import { readCloudImportMetadata } from './bookMetadata';
 import { listDriveBookFiles } from '@/services/cloudBooks';
 import { useSettingsStore } from '@/store/settingsStore';
 import { partialMD5 } from '@/utils/md5';
@@ -20,7 +16,6 @@ export interface BookSyncProgress {
 }
 export interface BookSyncResult {
   imported: number;
-  indexed: number;
   skipped: number;
   failures: { name: string; message: string }[];
   cancelled: boolean;
@@ -151,21 +146,12 @@ export const syncBooksToBackend = async (
   };
   const result: BookSyncResult = {
     imported: 0,
-    indexed: 0,
     skipped: 0,
     failures: [],
     cancelled: false,
   };
   syncing = true;
   try {
-    const ready = new Set<number>();
-    for (let page = 0; ; page += 1) {
-      checkSession();
-      const catalog = await listReadingAssistantBooks(page);
-      checkSession();
-      for (const book of catalog.books) if (book.indexReady) ready.add(book.id);
-      if (!catalog.hasNext) break;
-    }
     const sources = await discoverBooks(target, checkSession);
     for (const [index, source] of sources.entries()) {
       checkSession();
@@ -190,6 +176,7 @@ export const syncBooksToBackend = async (
           });
           if (reservation['status'] === 'EXISTS' && typeof reservation['bookId'] === 'number') {
             id = reservation['bookId'];
+            result.skipped += 1;
           } else {
             if (reservation['status'] !== 'READY' || reservation['importId'] !== requestId) {
               throw new ReadingAssistantError(
@@ -215,25 +202,16 @@ export const syncBooksToBackend = async (
           if (typeof imported['id'] !== 'number')
             throw new ReadingAssistantError('The server returned an invalid response');
           id = imported['id'];
-          if (imported['importDisposition'] === 'IMPORTED') result.imported += 1;
-          if (imported['parseStatus'] === 'READY') ready.add(id);
+          if (imported['importDisposition'] === 'IMPORTED') {
+            result.imported += 1;
+          } else {
+            result.skipped += 1;
+          }
         }
         checkSession();
         const localHash = await partialMD5(file);
         checkSession();
         saveReadingAssistantBookId(localHash, id);
-        if (ready.has(id)) {
-          result.skipped += 1;
-          continue;
-        }
-        const sections = await extractCloudBookSections(file);
-        if (!sections.length)
-          throw new ReadingAssistantError('This EPUB contains no searchable text.');
-        const indexed = await request(`/api/client/books/${id}/index`, { sections });
-        if (indexed['indexReady'] !== true)
-          throw new ReadingAssistantError('Could not prepare the AI reading index.');
-        ready.add(id);
-        result.indexed += 1;
       } catch (error) {
         checkSession();
         if (error instanceof ReadingAssistantError && error.status === 401) throw error;

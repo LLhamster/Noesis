@@ -10,7 +10,7 @@ const account = `${'long-account-name'.repeat(4)}@example.test`;
 vi.mock('@/services/readingAssistant/bookSync', () => ({
   syncBooksToBackend: vi
     .fn()
-    .mockResolvedValue({ imported: 1, indexed: 1, skipped: 0, failures: [], cancelled: false }),
+    .mockResolvedValue({ imported: 1, skipped: 0, failures: [], cancelled: false }),
 }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (key: string) => key }));
 vi.mock('@/services/environment', () => ({ isWebAppPlatform: () => false }));

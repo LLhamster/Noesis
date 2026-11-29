@@ -525,5 +525,46 @@ describe('bookDataStore', () => {
       const persistedConfig = saveBookConfig.mock.calls[0]![1] as BookConfig;
       expect(persistedConfig.updatedAt).toBeGreaterThan(1000);
     });
+
+    test('persists config and highlights for online cloud reading books not in local library', async () => {
+      const saveBookConfig = vi.fn().mockResolvedValue(undefined);
+      const saveLibraryBooks = vi.fn().mockResolvedValue(undefined);
+      const envConfig = makeEnvConfig({ saveBookConfig, saveLibraryBooks });
+      useLibraryStore.getState().setLibrary([]);
+
+      const cloudHash = 'gdrive_0123456789abcdef0123456789abcdef';
+      const cloudBook = makeLibraryBook({ hash: cloudHash, title: 'Cloud Book' });
+      const data: BookData = {
+        ...makeBookData(cloudHash, {
+          location: 'epubcfi(/6/4!/4/2)',
+          progress: [3, 10],
+          booknotes: [
+            {
+              id: 'note-1',
+              type: 'annotation',
+              cfi: 'epubcfi(/6/4!/4/2,/1:0,/1:5)',
+              text: 'highlight',
+              note: '',
+              createdAt: 1000,
+              updatedAt: 1000,
+            },
+          ],
+        }),
+        book: cloudBook,
+      };
+      useBookDataStore.setState({ booksData: { [cloudHash]: data } });
+
+      await useBookDataStore
+        .getState()
+        .saveConfig(envConfig, cloudHash, data.config!, FAKE_SETTINGS);
+
+      expect(saveBookConfig).toHaveBeenCalledTimes(1);
+      expect(saveBookConfig.mock.calls[0]![0]).toMatchObject({ hash: cloudHash });
+      const persisted = saveBookConfig.mock.calls[0]![1] as BookConfig;
+      expect(persisted.location).toBe('epubcfi(/6/4!/4/2)');
+      expect(persisted.booknotes).toHaveLength(1);
+      expect(saveLibraryBooks).not.toHaveBeenCalled();
+      expect(useLibraryStore.getState().library).toHaveLength(0);
+    });
   });
 });

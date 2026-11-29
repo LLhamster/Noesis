@@ -4,6 +4,8 @@ import { Book, BookConfig, BookFormat, BookNote } from '@/types/book';
 import { EnvConfigType } from '@/services/environment';
 import { BookDoc } from '@/libs/document';
 import { useLibraryStore } from './libraryStore';
+import { getCloudReadingSession, isCloudReadingId } from '@/services/cloudReadingSession';
+import { pushReadingAssistantBookState } from '@/services/readingAssistant/userStateSync';
 
 // Throttle library.json writes triggered by per-book saveConfig.
 //
@@ -151,7 +153,17 @@ export const useBookDataStore = create<BookDataState>((set, get) => ({
     const { library, hashIndex, setLibrary } = useLibraryStore.getState();
     const hash = bookKey.split('-')[0]!;
     const idx = hashIndex.get(hash);
-    if (idx === undefined) return;
+    if (idx === undefined) {
+      if (!isCloudReadingId(hash)) return;
+      const cloudBook = get().booksData[hash]?.book ?? getCloudReadingSession(hash)?.book;
+      if (!cloudBook) return;
+      const now = Date.now();
+      get().setConfig(bookKey, { updatedAt: now });
+      const configToSave = { ...config, updatedAt: now };
+      await appService.saveBookConfig(cloudBook, configToSave, settings);
+      void pushReadingAssistantBookState(cloudBook, configToSave);
+      return;
+    }
 
     // Immutably move the book to the front of the library with updated
     // progress and timestamps. We do NOT mutate the existing book object or
@@ -177,6 +189,7 @@ export const useBookDataStore = create<BookDataState>((set, get) => ({
     // settings + booknotes) and is the source of truth used by sync to
     // reconstruct the shelf if library.json is missing or stale.
     await appService.saveBookConfig(updatedBook, configToSave, settings);
+    void pushReadingAssistantBookState(updatedBook, configToSave);
     // Library JSON write: throttled (see scheduleLibrarySave docs) so a
     // burst of saveConfig calls during reading doesn't fire IPC on every
     // page turn.

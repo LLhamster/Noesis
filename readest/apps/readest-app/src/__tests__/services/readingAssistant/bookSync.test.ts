@@ -107,35 +107,37 @@ beforeEach(() => {
   vi.stubGlobal('fetch', state.fetch);
 });
 
-it('registers a Drive EPUB and indexes it without reading configs or writing to Drive', async () => {
+it('registers a Drive EPUB without indexing it, reading configs, or writing to Drive', async () => {
   const progress = vi.fn();
   const result = await syncBooksToBackend('gdrive', progress);
-  expect(result).toMatchObject({ imported: 1, indexed: 1, skipped: 0, failures: [] });
+  expect(result).toMatchObject({ imported: 1, skipped: 0, failures: [] });
   expect(readBinary.mock.calls).toEqual([[path]]);
   expect(state.openFile).not.toHaveBeenCalled();
+  expect(state.sections).not.toHaveBeenCalled();
+  expect(state.fetch.mock.calls.some(([url]) => String(url).endsWith('/index'))).toBe(false);
   const completion = state.fetch.mock.calls.find(([url]) => String(url).endsWith('/complete'))!;
   expect(JSON.parse(String(completion[1].body))).toMatchObject({ cloudDrivePath: path });
   expect(progress).toHaveBeenCalledWith({ current: 1, total: 1, name: 'Example.epub' });
 });
 
-it('uploads local EPUBs from the selected directory without accessing Google Drive', async () => {
+it('uploads local EPUBs from the selected directory without indexing or accessing Google Drive', async () => {
   const result = await syncBooksToBackend('local', vi.fn());
-  expect(result).toMatchObject({ imported: 1, indexed: 1, failures: [] });
+  expect(result).toMatchObject({ imported: 1, skipped: 0, failures: [] });
   expect(state.readDirectory).toHaveBeenCalledWith('', 'Books', ['epub']);
   expect(state.openFile).toHaveBeenCalledTimes(1);
   expect(state.openFile).toHaveBeenCalledWith('book.epub', 'Books');
   expect(state.provider).not.toHaveBeenCalled();
+  expect(state.sections).not.toHaveBeenCalled();
+  expect(state.fetch).toHaveBeenCalledTimes(1);
   const upload = state.fetch.mock.calls[0]!;
   expect(upload[0]).toBe('http://backend.test/api/admin/books/import');
   expect(upload[1].body).toBeInstanceOf(FormData);
 });
 
-it('reuses another account’s ready shared book without another registration or index', async () => {
-  state.list.mockResolvedValue({ books: [{ id: 3, indexReady: true }], hasNext: false });
+it('skips another account’s already registered shared book without another registration or index', async () => {
   state.fetch.mockResolvedValue(Response.json({ code: 0, data: { status: 'EXISTS', bookId: 3 } }));
   expect(await syncBooksToBackend('gdrive', vi.fn())).toMatchObject({
     imported: 0,
-    indexed: 0,
     skipped: 1,
   });
   expect(state.fetch).toHaveBeenCalledTimes(1);
@@ -143,23 +145,17 @@ it('reuses another account’s ready shared book without another registration or
   expect(state.saveId).toHaveBeenCalledWith(expect.any(String), 3);
 });
 
-it('retries a missing index for an existing book after an indexing failure', async () => {
-  let failed = false;
-  state.fetch.mockImplementation(async (url: string) => {
-    if (url.endsWith('/prepare'))
-      return Response.json({ code: 0, data: { status: 'EXISTS', bookId: 3 } });
-    if (!failed) {
-      failed = true;
-      return Response.json({ message: 'Index unavailable' }, { status: 503 });
-    }
-    return Response.json({ code: 0, data: { indexReady: true } });
-  });
-  expect((await syncBooksToBackend('gdrive', vi.fn())).failures).toHaveLength(1);
-  expect(await syncBooksToBackend('gdrive', vi.fn())).toMatchObject({
+it('skips an already registered local book without triggering indexing', async () => {
+  state.fetch.mockResolvedValueOnce(
+    Response.json({ id: 3, parseStatus: 'UPLOADED', importDisposition: 'DEDUPLICATED' }),
+  );
+  expect(await syncBooksToBackend('local', vi.fn())).toMatchObject({
     imported: 0,
-    indexed: 1,
+    skipped: 1,
     failures: [],
   });
+  expect(state.fetch).toHaveBeenCalledTimes(1);
+  expect(state.sections).not.toHaveBeenCalled();
 });
 
 it('reports an unreadable book and continues with the next EPUB', async () => {
@@ -169,7 +165,6 @@ it('reports an unreadable book and continues with the next EPUB', async () => {
     .mockResolvedValueOnce(new File(['epub'], 'good.epub'));
   expect(await syncBooksToBackend('local', vi.fn())).toMatchObject({
     imported: 1,
-    indexed: 1,
     failures: [{ name: 'bad.epub', message: 'Unreadable' }],
   });
 });
@@ -236,7 +231,6 @@ it('resumes the same cloud registration request after completion fails', async (
   expect((await syncBooksToBackend('gdrive', vi.fn())).failures).toHaveLength(1);
   expect(await syncBooksToBackend('gdrive', vi.fn())).toMatchObject({
     imported: 1,
-    indexed: 1,
     failures: [],
   });
   expect(ids).toHaveLength(2);
@@ -250,7 +244,6 @@ it('includes explicitly imported local EPUBs kept outside the managed book folde
   ]);
   expect(await syncBooksToBackend('local', vi.fn())).toMatchObject({
     imported: 1,
-    indexed: 1,
     failures: [],
   });
   expect(state.openFile).toHaveBeenCalledWith('/external/External.epub', 'None');

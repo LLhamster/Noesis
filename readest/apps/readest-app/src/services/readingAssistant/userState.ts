@@ -147,8 +147,8 @@ export const createReadingAssistantAnnotation = async (input: {
   chapterIndex: number;
   selectedText: string;
   cfi?: string | null;
-  color?: 'yellow' | 'green' | 'blue' | 'red';
-  markStyle?: 'highlight' | 'underline' | 'wavy';
+  color?: 'yellow' | 'green' | 'blue' | 'red' | 'violet';
+  markStyle?: 'highlight' | 'underline' | 'wavy' | 'squiggly';
   noteContent?: string;
 }): Promise<AccountReadingAnnotation> => {
   const text = input.selectedText.trim();
@@ -172,11 +172,25 @@ export const createReadingAssistantAnnotation = async (input: {
 
 export const updateReadingAssistantAnnotation = async (
   annotationId: number,
-  noteContent: string,
+  update:
+    | string
+    | {
+        color?: 'yellow' | 'green' | 'blue' | 'red' | 'violet';
+        markStyle?: 'highlight' | 'underline' | 'wavy' | 'squiggly';
+        noteContent?: string;
+      },
 ): Promise<AccountReadingAnnotation> => {
+  const body =
+    typeof update === 'string'
+      ? { noteContent: update.trim() }
+      : {
+          ...(update.color !== undefined ? { color: update.color } : {}),
+          ...(update.markStyle !== undefined ? { markStyle: update.markStyle } : {}),
+          ...(update.noteContent !== undefined ? { noteContent: update.noteContent.trim() } : {}),
+        };
   const data = await authorizedRequest(`/api/user/annotations/${annotationId}`, {
     method: 'PUT',
-    body: JSON.stringify({ noteContent: noteContent.trim() }),
+    body: JSON.stringify(body),
   });
   return parseAnnotation(data);
 };

@@ -52,7 +52,6 @@ beforeEach(() => {
   vi.mocked(openCloudBookOnline).mockResolvedValue({ ...local, hash: 'gdrive_a' });
   vi.mocked(syncBooksToBackend).mockResolvedValue({
     imported: 1,
-    indexed: 1,
     skipped: 0,
     failures: [],
     cancelled: false,

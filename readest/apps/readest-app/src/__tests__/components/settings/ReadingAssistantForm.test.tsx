@@ -139,7 +139,7 @@ it('offers a book-only backend sync action beside the chosen source', async () =
 vi.mock('@/services/readingAssistant/bookSync', () => ({
   syncBooksToBackend: vi
     .fn()
-    .mockResolvedValue({ imported: 1, indexed: 1, skipped: 0, failures: [], cancelled: false }),
+    .mockResolvedValue({ imported: 1, skipped: 0, failures: [], cancelled: false }),
 }));
 
 it('syncs the selected local source and refreshes the backend catalog', async () => {
@@ -151,9 +151,7 @@ it('syncs the selected local source and refreshes the backend catalog', async ()
     target: { value: 'local' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Sync books to backend' }));
-  await screen.findByText(
-    'Book sync complete: 1 registered, 1 indexed, 0 already ready, 0 failed.',
-  );
+  await screen.findByText('Book sync complete: 1 registered, 0 already registered, 0 failed.');
   expect(syncBooksToBackend).toHaveBeenCalledWith(
     'local',
     expect.any(Function),
@@ -171,7 +169,6 @@ it('cancels a running book sync and allows a retry without changing sources mid-
           () =>
             resolve({
               imported: 0,
-              indexed: 0,
               skipped: 0,
               failures: [],
               cancelled: true,
@@ -188,7 +185,5 @@ it('cancels a running book sync and allows a retry without changing sources mid-
   await screen.findByText('Book sync cancelled. You can retry to continue.');
   expect(source.disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Sync books to backend' }));
-  await screen.findByText(
-    'Book sync complete: 1 registered, 1 indexed, 0 already ready, 0 failed.',
-  );
+  await screen.findByText('Book sync complete: 1 registered, 0 already registered, 0 failed.');
 });

@@ -21,8 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReadingAnnotationService {
-    private static final Set<String> COLORS = Set.of("yellow", "green", "blue", "red");
-    private static final Set<String> MARK_STYLES = Set.of("highlight", "underline", "wavy");
+    private static final Set<String> COLORS = Set.of("yellow", "green", "blue", "red", "violet");
+    private static final Set<String> MARK_STYLES = Set.of("highlight", "underline", "wavy", "squiggly");
 
     private final ReadingAnnotationRepository annotationRepository;
     private final BooksRepository booksRepository;
@@ -60,7 +60,11 @@ public class ReadingAnnotationService {
 
     @Transactional
     public Response create(Long userId, Long bookId, Integer chapterIndex, CreateRequest request) {
-        requireChapter(bookId, chapterIndex);
+        if (request.cfi() != null && !request.cfi().isBlank()) {
+            requireBook(bookId);
+        } else {
+            requireChapter(bookId, chapterIndex);
+        }
         validateRange(request.startOffset(), request.endOffset(), request.selectedText());
         ReadingAnnotation annotation = new ReadingAnnotation();
         annotation.setUserId(userId);

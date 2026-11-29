@@ -49,10 +49,9 @@ export default function ReadingAssistantBookSync({
         result.cancelled
           ? _('Book sync cancelled. You can retry to continue.')
           : _(
-              'Book sync complete: {{imported}} registered, {{indexed}} indexed, {{skipped}} already ready, {{failed}} failed.',
+              'Book sync complete: {{imported}} registered, {{skipped}} already registered, {{failed}} failed.',
               {
                 imported: result.imported,
-                indexed: result.indexed,
                 skipped: result.skipped,
                 failed: result.failures.length,
               },
@@ -132,7 +131,7 @@ export default function ReadingAssistantBookSync({
           compact
             ? undefined
             : _(
-                'Register EPUB books and prepare missing AI indexes. Reading progress and annotations are not included.',
+                'Register EPUB books to your backend library. AI indexing is started manually per book; reading progress and annotations are not included.',
               )
         }
       >

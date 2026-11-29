@@ -219,7 +219,19 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
   const { token, user } = useAuth();
-  const [bookSource, setBookSource] = useState<BookStorageTarget>('local');
+  const [bookSource, setBookSource] = useState<BookStorageTarget>(() =>
+    searchParams?.get('source') === 'gdrive' ? 'gdrive' : 'local',
+  );
+  const handleBookSourceChange = useCallback((nextSource: BookStorageTarget) => {
+    setBookSource(nextSource);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (nextSource === 'gdrive') params.set('source', 'gdrive');
+    else params.delete('source');
+    const value = params.toString();
+    window.history.replaceState(null, '', value ? `?${value}` : window.location.pathname);
+    sessionStorage.setItem('lastLibraryParams', value);
+  }, []);
   const [availableLocalBooks, setAvailableLocalBooks] = useState<Book[]>([]);
   const {
     library: libraryBooks,
@@ -466,6 +478,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   });
 
   useEffect(() => {
+    setBookSource(searchParams?.get('source') === 'gdrive' ? 'gdrive' : 'local');
     const snapshot = searchParams?.toString() || '';
     if (snapshot !== new URLSearchParams(window.location.search).toString()) return;
     sessionStorage.setItem('lastLibraryParams', snapshot);
@@ -1400,7 +1413,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   };
 
   const handleImportBooksFromFiles = async () => {
-    setBookSource('local');
+    handleBookSourceChange('local');
     setIsSelectMode(false);
     console.log('Importing books from files...');
     if (appService?.isAndroidApp) {
@@ -2016,7 +2029,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           isSelectAll={isSelectAll}
           onPullLibrary={pullLibrary}
           onImportBooksFromFiles={() => {
-            setBookSource('local');
+            handleBookSourceChange('local');
             void handleImportBooksFromFiles();
           }}
           onImportPastedText={() => setShowImportPastedText(true)}
@@ -2030,7 +2043,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           onOpenCatalogManager={handleShowOPDSDialog}
           onOpenFeeds={handleShowFeeds}
           onToggleSelectMode={() => {
-            setBookSource('local');
+            handleBookSourceChange('local');
             handleSetSelectMode(!isSelectMode);
           }}
           onSelectAll={handleSelectAll}
@@ -2066,7 +2079,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       <LibraryBookSources
         query={librarySearchQuery}
         source={bookSource}
-        onSourceChange={setBookSource}
+        onSourceChange={handleBookSourceChange}
         bottomInset={appService.hasSafeAreaInset ? insets.bottom * 0.33 : 0}
       />
       {(loading || isSyncing) && (

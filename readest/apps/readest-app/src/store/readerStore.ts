@@ -3,6 +3,7 @@ import {
   isCloudReadingId,
   releaseCloudReadingSession,
 } from '@/services/cloudReadingSession';
+import { pullReadingAssistantBookState } from '@/services/readingAssistant/userStateSync';
 import { create } from 'zustand';
 import { eventDispatcher } from '@/utils/event';
 
@@ -289,7 +290,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
             }),
           ]);
           file = content.file;
-          const config = await configPromise;
+          const config = await pullReadingAssistantBookState(book, await configPromise);
           const doc = await new DocumentLoader(file, {
             nativeFilePath: nativeFilePath ?? undefined,
             widePages: makeWidePages(config),
@@ -313,7 +314,7 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
         );
         await Promise.race([hashing, new Promise((resolve) => setTimeout(resolve, 5000))]);
       }
-      const config = await configPromise;
+      const config = await pullReadingAssistantBookState(book, await configPromise);
       // Import annotations from third-party readers on first open. The
       // module import was already kicked off above; providers still run
       // here so the merged config lands before the first render.
