@@ -23,6 +23,7 @@ import {
   getPrimaryLanguage,
   getMetadataHash,
   getStableMetadataHash,
+  isSameBookTitleAndAuthor,
   parseSeriesPosition,
   getBookDocPageCount,
 } from '@/utils/book';
@@ -783,6 +784,21 @@ export async function importBook(
             : books.find(
                 (b) => !b.deletedAt && b.format === format && getStableBookHash(b) === stableHash,
               );
+        }
+        if (!firstMatch && !overwrite) {
+          const candidateTitle = formatTitle(loadedBook.metadata.title);
+          const candidateAuthor = formatAuthors(
+            loadedBook.metadata.author,
+            getPrimaryLanguage(loadedBook.metadata.language),
+          );
+          const duplicate = books.find(
+            (b) =>
+              !b.deletedAt &&
+              isSameBookTitleAndAuthor(b, { title: candidateTitle, author: candidateAuthor }),
+          );
+          if (duplicate) {
+            return duplicate;
+          }
         }
         if (firstMatch) {
           oldBookDir = getDir(firstMatch);

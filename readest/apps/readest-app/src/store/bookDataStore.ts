@@ -5,6 +5,10 @@ import { EnvConfigType } from '@/services/environment';
 import { BookDoc } from '@/libs/document';
 import { useLibraryStore } from './libraryStore';
 import { getCloudReadingSession, isCloudReadingId } from '@/services/cloudReadingSession';
+import {
+  hasMeaningfulReadingProgress,
+  syncCloudBookReadingStatus,
+} from '@/services/cloudBooksCache';
 import { pushReadingAssistantBookState } from '@/services/readingAssistant/userStateSync';
 
 // Throttle library.json writes triggered by per-book saveConfig.
@@ -161,6 +165,10 @@ export const useBookDataStore = create<BookDataState>((set, get) => ({
       get().setConfig(bookKey, { updatedAt: now });
       const configToSave = { ...config, updatedAt: now };
       await appService.saveBookConfig(cloudBook, configToSave, settings);
+      syncCloudBookReadingStatus(
+        cloudBook.hash,
+        hasMeaningfulReadingProgress(configToSave.progress),
+      );
       void pushReadingAssistantBookState(cloudBook, configToSave);
       return;
     }

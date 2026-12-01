@@ -499,6 +499,19 @@ export const isCurrentlyReadingBook = (book: Book): boolean =>
   book.readingStatus !== 'abandoned' &&
   book.readingStatus !== 'unread';
 
+const normalizeTitleAuthorKey = (value?: string | null): string =>
+  (value ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+export const isSameBookTitleAndAuthor = (
+  a: { title?: string | null; author?: string | null },
+  b: { title?: string | null; author?: string | null },
+): boolean => {
+  const titleA = normalizeTitleAuthorKey(a.title);
+  const titleB = normalizeTitleAuthorKey(b.title);
+  if (!titleA || titleA !== titleB) return false;
+  return normalizeTitleAuthorKey(a.author) === normalizeTitleAuthorKey(b.author);
+};
+
 export const getBookDirFromWritingMode = (writingMode: WritingMode) => {
   switch (writingMode) {
     case 'horizontal-tb':

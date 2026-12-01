@@ -566,5 +566,36 @@ describe('bookDataStore', () => {
       expect(saveLibraryBooks).not.toHaveBeenCalled();
       expect(useLibraryStore.getState().library).toHaveLength(0);
     });
+
+    test('does not mark a cloud book as reading when closed on the cover page', async () => {
+      localStorage.removeItem('noesis-cloud-reading:v1');
+      const saveBookConfig = vi.fn().mockResolvedValue(undefined);
+      const envConfig = makeEnvConfig({ saveBookConfig });
+      useLibraryStore.getState().setLibrary([]);
+
+      const hashHex = 'f'.repeat(32);
+      const cloudHash = `gdrive_${hashHex}`;
+      const cloudBook = makeLibraryBook({ hash: cloudHash, title: 'Cover Only' });
+      const data: BookData = {
+        ...makeBookData(cloudHash, {
+          location: 'epubcfi(/6/2!/4/2)',
+          progress: [1, 120],
+        }),
+        book: cloudBook,
+      };
+      useBookDataStore.setState({ booksData: { [cloudHash]: data } });
+
+      await useBookDataStore
+        .getState()
+        .saveConfig(envConfig, cloudHash, data.config!, FAKE_SETTINGS);
+      expect(localStorage.getItem('noesis-cloud-reading:v1')).toBeNull();
+
+      const progressed: BookConfig = { ...data.config!, progress: [5, 120] };
+      await useBookDataStore.getState().saveConfig(envConfig, cloudHash, progressed, FAKE_SETTINGS);
+      expect(JSON.parse(localStorage.getItem('noesis-cloud-reading:v1') ?? '[]')).toContain(
+        hashHex,
+      );
+      localStorage.removeItem('noesis-cloud-reading:v1');
+    });
   });
 });

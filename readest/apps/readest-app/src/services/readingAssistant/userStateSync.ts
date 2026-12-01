@@ -1,5 +1,6 @@
 import type { Book, BookConfig, BookNote, HighlightColor, HighlightStyle } from '@/types/book';
-import { getReadingFileHash } from '@/services/cloudReadingSession';
+import { getReadingFileHash, isCloudReadingId } from '@/services/cloudReadingSession';
+import { hasMeaningfulReadingProgress, markCloudBookReading } from '@/services/cloudBooksCache';
 import { getReadingAssistantSession } from './client';
 import { getReadingAssistantBookId, resolveReadingAssistantBookId } from './library';
 import {
@@ -115,6 +116,14 @@ export const pullReadingAssistantBookState = async (
     const localUpdated = config.updatedAt || 0;
     if (!config.location || remoteUpdated >= localUpdated) {
       nextLocation = remoteProgress.cfi;
+    }
+    if (
+      isCloudReadingId(book.hash) &&
+      (remoteProgress.chapterIndex > 1 ||
+        remoteProgress.offset > 0 ||
+        hasMeaningfulReadingProgress(config.progress))
+    ) {
+      markCloudBookReading(book.hash);
     }
     entry.lastLocation = nextLocation ?? remoteProgress.cfi;
   }
