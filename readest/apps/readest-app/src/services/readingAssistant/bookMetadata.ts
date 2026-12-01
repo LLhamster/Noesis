@@ -18,6 +18,21 @@ export const readCloudImportMetadata = async (file: File) => {
   }
 };
 
+export const extractCloudBookCover = async (file: File): Promise<ArrayBuffer | null> => {
+  try {
+    const { book, format } = await new DocumentLoader(file).open();
+    try {
+      if (format !== 'EPUB') return null;
+      const cover = await book.getCover();
+      return cover ? await cover.arrayBuffer() : null;
+    } finally {
+      await book.destroy?.();
+    }
+  } catch {
+    return null;
+  }
+};
+
 export const extractCloudBookSections = async (file: File) => {
   const { book, format } = await new DocumentLoader(file).open();
   try {

@@ -27,6 +27,7 @@ const state = vi.hoisted(() => ({
   importBook: vi.fn(),
   updateBooks: vi.fn(),
   loadFile: vi.fn(),
+  extractCover: vi.fn(),
 }));
 vi.mock('@/store/settingsStore', () => ({
   useSettingsStore: {
@@ -49,6 +50,7 @@ vi.mock('@/services/sync/file/appLocalStore', () => ({
 }));
 vi.mock('@/services/readingAssistant/bookMetadata', () => ({
   readCloudImportMetadata: async () => ({ title: 'Cloud title', author: 'Writer' }),
+  extractCloudBookCover: state.extractCover,
 }));
 const hash = 'a'.repeat(32);
 const source = {
@@ -87,6 +89,7 @@ beforeEach(() => {
   state.head.mockResolvedValue(null);
   state.importBook.mockResolvedValue(book);
   state.loadFile.mockResolvedValue({ bytes: new TextEncoder().encode('epub').buffer, size: 4 });
+  state.extractCover.mockResolvedValue(null);
 });
 afterEach(() => {
   invalidateCloudReadingSessions();
@@ -133,6 +136,17 @@ it('uploads only on request and leaves the local shelf unchanged', async () => {
   expect(payload.books[0]?.progress).toBeUndefined();
   expect(state.importBook).not.toHaveBeenCalled();
   expect(state.updateBooks).not.toHaveBeenCalled();
+});
+it('extracts and uploads cover.png from EPUB when local cover file is missing', async () => {
+  const coverBytes = new TextEncoder().encode('png').buffer;
+  state.extractCover.mockResolvedValueOnce(coverBytes);
+  await uploadLocalBookToCloud(book);
+  expect(state.writeBinary).toHaveBeenCalledTimes(2);
+  expect(state.writeBinary).toHaveBeenLastCalledWith(
+    expect.stringMatching(/\/cover\.png$/),
+    coverBytes,
+    'image/png',
+  );
 });
 it('filters metadata-only and deleted records out of the local shelf', async () => {
   const offline = { ...book, hash: 'missing' };
@@ -319,4 +333,41 @@ it('keeps cached cards during refresh and removes missing books only after compl
   const complete = await refreshing;
   expect(complete).toHaveLength(1);
   expect(complete[0]?.sourceHash).toBe(otherHash);
+});
+
+it('loads cloud shelf from a single library.json request without scanning subdirectories', async () => {
+  state.readText.mockResolvedValue(
+    JSON.stringify({
+      schemaVersion: 1,
+      books: [{ hash, format: 'EPUB', title: 'Fast Title', author: 'Fast Author' }],
+    }),
+  );
+  const result = await loadCloudBookshelf();
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({
+    sourceHash: hash,
+    title: 'Fast Title',
+    author: 'Fast Author',
+    coverPath: `/Readest/books/${hash}/cover.png`,
+  });
+  expect(state.list).not.toHaveBeenCalled();
+});
+
+it('does not download the full EPUB when cover.png is missing', async () => {
+  state.readBinary.mockResolvedValueOnce(null);
+  expect(await loadCloudBookCover({ ...source, coverPath: undefined })).toBeNull();
+  expect(state.readBinary).not.toHaveBeenCalled();
+});
+
+it('skips uploading to Google Drive when a book with the same title and author already exists', async () => {
+  const existingHash = 'c'.repeat(32);
+  state.readText.mockResolvedValueOnce(
+    JSON.stringify({
+      schemaVersion: 1,
+      books: [{ hash: existingHash, format: 'PDF', title: 'Local', author: 'Writer' }],
+    }),
+  );
+  await uploadLocalBookToCloud(book);
+  expect(state.writeBinary).not.toHaveBeenCalled();
+  expect(state.writeText).not.toHaveBeenCalled();
 });

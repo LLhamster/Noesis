@@ -6,7 +6,7 @@ import { ancestorsOf, buildBookFilePath } from '@/services/sync/file/layout';
 import type { FileSyncProvider } from '@/services/sync/file/provider';
 import { partialMD5 } from '@/utils/md5';
 import { eventDispatcher } from '@/utils/event';
-import { extractCloudBookSections, readCloudImportMetadata } from './bookMetadata';
+import { extractCloudBookCover, extractCloudBookSections, readCloudImportMetadata } from './bookMetadata';
 import {
   clearReadingAssistantSession,
   getReadingAssistantSession,
@@ -22,6 +22,7 @@ export interface RemoteBook {
   format: 'epub' | 'pdf';
   cloudDrivePath?: string;
   indexReady?: boolean;
+  hasProgress?: boolean;
 }
 
 export interface RemoteBookPage {
@@ -180,6 +181,7 @@ export const listReadingAssistantBooks = async (page: number): Promise<RemoteBoo
       author: book['author'],
       format: book['format'],
       indexReady: book['indexReady'] === true,
+      ...(typeof book['hasProgress'] === 'boolean' ? { hasProgress: book['hasProgress'] } : {}),
       ...(typeof book['cloudDrivePath'] === 'string'
         ? { cloudDrivePath: book['cloudDrivePath'] }
         : {}),
@@ -246,6 +248,13 @@ const ensureSyncedEpub = async (
   if (!(await provider.head(path))) {
     await provider.ensureDir(ancestorsOf(path));
     await provider.writeBinary(path, bytes, 'application/epub+zip');
+  }
+  const coverBytes = await extractCloudBookCover(file);
+  if (coverBytes) {
+    const coverPath = `${path.slice(0, path.lastIndexOf('/'))}/cover.png`;
+    if (!(await provider.head(coverPath))) {
+      await provider.writeBinary(coverPath, coverBytes, 'image/png');
+    }
   }
   return { path, hash };
 };

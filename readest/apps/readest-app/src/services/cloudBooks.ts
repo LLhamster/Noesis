@@ -3,8 +3,21 @@ import {
   getCloudBooksMemory,
   isCurrentCloudBooksMemory,
   cacheCloudFile,
+  clearCloudBooksCache as clearMemoryCache,
   withCloudCoverSlot,
 } from './cloudBooksMemory';
+import {
+  clearPersistedCloudShelves,
+  getCachedCloudBookFile,
+  getCachedCloudCover,
+  putCachedCloudBookFile,
+  putCachedCloudCover,
+  readPersistedCloudShelf,
+  writePersistedCloudShelf,
+} from './cloudBooksCache';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
+import { listReadingAssistantBooks } from '@/services/readingAssistant/library';
+import { getLocalBookFilename, isSameBookTitleAndAuthor } from '@/utils/book';
 import type { Book } from '@/types/book';
 import type { AppService } from '@/types/system';
 import type { FileSyncProvider } from '@/services/sync/file/provider';
@@ -13,13 +26,16 @@ import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { buildBookFilePath, ancestorsOf } from '@/services/sync/file/layout';
 import { parseRemoteLibraryIndex, stripDeviceLocalFields } from '@/services/sync/file/wire';
-import { readCloudImportMetadata } from '@/services/readingAssistant/bookMetadata';
+import { extractCloudBookCover, readCloudImportMetadata } from '@/services/readingAssistant/bookMetadata';
 import { createAppLocalStore } from '@/services/sync/file/appLocalStore';
 import { partialMD5 } from '@/utils/md5';
 import env from '@/services/environment';
 import { createCloudReadingSession } from './cloudReadingSession';
 
-export { clearCloudBooksCache } from './cloudBooksMemory';
+export const clearCloudBooksCache = (): void => {
+  clearMemoryCache();
+  clearPersistedCloudShelves();
+};
 
 export interface CloudShelfBook {
   sourceHash: string;
@@ -28,6 +44,9 @@ export interface CloudShelfBook {
   title: string;
   author: string;
   coverPath?: string;
+  indexReady?: boolean;
+  hasProgress?: boolean;
+  bookId?: number;
 }
 
 const assertOnline = () => {
@@ -121,7 +140,9 @@ export const getCachedCloudBookshelf = (): CloudShelfBook[] | undefined => {
   if (!account || (typeof navigator !== 'undefined' && navigator.onLine === false))
     return undefined;
   const cache = getCloudBooksMemory(account);
-  return cache.partialBooks?.length ? cache.partialBooks : cache.books;
+  if (cache.partialBooks?.length) return cache.partialBooks;
+  if (cache.books) return cache.books;
+  return readPersistedCloudShelf(account);
 };
 // Keep visible cards in place during a refresh; remove missing books only after completion.
 const mergeShelfBatch = (
@@ -138,11 +159,89 @@ const mergeShelfBatch = (
   }
   return [...ordered, ...remaining.values()];
 };
+const CLOUD_EPUB_PATH_RE = /^\/Readest\/books\/([a-f0-9]{32})\/([^/\\\x00-\x1f]+\.epub)$/i;
+
+const listBackendCloudBooks = async (): Promise<CloudShelfBook[]> => {
+  if (!getReadingAssistantSession()) return [];
+  const books: CloudShelfBook[] = [];
+  for (let page = 0; page < 20; page += 1) {
+    const result = await listReadingAssistantBooks(page);
+    for (const item of result.books) {
+      const match = item.cloudDrivePath ? CLOUD_EPUB_PATH_RE.exec(item.cloudDrivePath) : null;
+      if (!match) continue;
+      const sourceHash = match[1]!;
+      const name = match[2]!;
+      books.push({
+        sourceHash,
+        path: item.cloudDrivePath!,
+        name,
+        title: item.title || name.replace(/\.epub$/i, ''),
+        author: item.author || '',
+        coverPath: `/Readest/books/${sourceHash}/cover.png`,
+        indexReady: item.indexReady,
+        ...(item.hasProgress !== undefined ? { hasProgress: item.hasProgress } : {}),
+        bookId: item.id,
+      });
+    }
+    if (!result.hasNext) break;
+  }
+  return books;
+};
+
+const listLibraryIndexBooks = async (provider: FileSyncProvider): Promise<CloudShelfBook[]> => {
+  const raw = await provider.readText('/Readest/library.json');
+  const index = parseRemoteLibraryIndex(raw);
+  if (!Array.isArray(index?.books) || index.books.length === 0) return [];
+  const books: CloudShelfBook[] = [];
+  for (const item of index.books) {
+    if (!item || typeof item.hash !== 'string' || !/^[a-f0-9]{32}$/.test(item.hash)) continue;
+    if (item.deletedAt || item.format !== 'EPUB') continue;
+    const filename =
+      getLocalBookFilename(item as Book)
+        .split('/')
+        .pop() || `${item.title || 'book'}.epub`;
+    books.push({
+      sourceHash: item.hash,
+      path: `/Readest/books/${item.hash}/${filename}`,
+      name: filename,
+      title:
+        typeof item.title === 'string' && item.title
+          ? item.title
+          : filename.replace(/\.epub$/i, ''),
+      author: typeof item.author === 'string' ? item.author : '',
+      coverPath: `/Readest/books/${item.hash}/cover.png`,
+    });
+  }
+  return books;
+};
+
+const enrichWithBackendStatus = async (books: CloudShelfBook[]): Promise<CloudShelfBook[]> => {
+  if (!getReadingAssistantSession() || books.length === 0) return books;
+  try {
+    const backendBooks = await listBackendCloudBooks();
+    if (backendBooks.length === 0) return books;
+    const byHash = new Map(backendBooks.map((b) => [b.sourceHash, b]));
+    return books.map((book) => {
+      const match = byHash.get(book.sourceHash);
+      return match
+        ? {
+            ...book,
+            indexReady: match.indexReady,
+            ...(match.hasProgress !== undefined ? { hasProgress: match.hasProgress } : {}),
+            bookId: match.bookId,
+          }
+        : book;
+    });
+  } catch {
+    return books;
+  }
+};
+
 export const loadCloudBookshelf = async (
   refresh = false,
   onProgress?: (books: CloudShelfBook[]) => void,
 ): Promise<CloudShelfBook[]> => {
-  const { provider, check, cache } = await connectedProvider();
+  const { provider, account, check, cache } = await connectedProvider();
   if (!cache.listing && !refresh && cache.books && Date.now() < cache.expires) {
     onProgress?.(cache.books);
     return cache.books;
@@ -155,15 +254,37 @@ export const loadCloudBookshelf = async (
     }
     cache.partialBooks = undefined;
     cache.covers.clear();
-    const previous = cache.books ?? [];
-    const task = listDriveBookFiles(provider, check, (books) => {
-      check();
-      cache.partialBooks = mergeShelfBatch(previous, books, false);
-      for (const listener of cache.listingListeners) listener(cache.partialBooks);
-    }).then((books) => {
+    const previous = cache.books ?? readPersistedCloudShelf(account) ?? [];
+    const task = (async () => {
+      if (!refresh && getReadingAssistantSession()) {
+        try {
+          const backendBooks = await listBackendCloudBooks();
+          check();
+          if (backendBooks.length > 0) return backendBooks;
+        } catch {
+          // Fall back to Google Drive listing when backend is unreachable.
+        }
+      }
+      if (!refresh) {
+        try {
+          const indexBooks = await listLibraryIndexBooks(provider);
+          check();
+          if (indexBooks.length > 0) return await enrichWithBackendStatus(indexBooks);
+        } catch {
+          // Fall back to directory scan when library.json is unavailable.
+        }
+      }
+      const scanned = await listDriveBookFiles(provider, check, (books) => {
+        check();
+        cache.partialBooks = mergeShelfBatch(previous, books, false);
+        for (const listener of cache.listingListeners) listener(cache.partialBooks);
+      });
+      return await enrichWithBackendStatus(scanned);
+    })().then((books) => {
       check();
       cache.books = mergeShelfBatch(previous, books, true);
       cache.expires = Date.now() + 120_000;
+      writePersistedCloudShelf(account, cache.books);
       return cache.books;
     });
     cache.listing = task;
@@ -187,22 +308,49 @@ const readCloudBook = async (source: CloudShelfBook) => {
   let task = cache.pendingFiles.get(source.path);
   if (!task) {
     task = (async () => {
-      const existing = cache.files.get(source.path);
-      const head = await provider.head(source.path);
+      let targetPath = source.path;
+      let targetName = source.name;
+      let head = await provider.head(targetPath);
       check();
+      if (!head && /^[a-f0-9]{32}$/.test(source.sourceHash)) {
+        const dir = `/Readest/books/${source.sourceHash}`;
+        const entries = await provider.list(dir);
+        check();
+        const epub = entries.find(
+          (entry) => !entry.isDirectory && /^[^/\\\x00-\x1f]+\.epub$/i.test(entry.name),
+        );
+        if (epub) {
+          targetPath = `${dir}/${epub.name}`;
+          targetName = epub.name;
+          head = await provider.head(targetPath);
+          check();
+        }
+      }
+      const existing = cache.files.get(targetPath);
       if (existing && !head) {
-        cache.files.delete(source.path);
+        cache.files.delete(targetPath);
         throw new Error('Could not find this book in Google Drive.');
       }
       if (existing && head?.etag && existing.etag === head.etag) {
-        cacheCloudFile(cache, source.path, existing);
+        cacheCloudFile(cache, targetPath, existing);
         return existing.file;
       }
-      const bytes = await provider.readBinary(source.path);
+      if (head?.etag) {
+        const diskCached = await getCachedCloudBookFile(targetPath, head.etag);
+        check();
+        if (diskCached) {
+          cacheCloudFile(cache, targetPath, { file: diskCached, etag: head.etag });
+          return diskCached;
+        }
+      }
+      const bytes = await provider.readBinary(targetPath);
       check();
       if (!bytes) throw new Error('Could not find this book in Google Drive.');
-      const file = new File([bytes], source.name, { type: 'application/epub+zip' });
-      if (head?.etag) cacheCloudFile(cache, source.path, { file, etag: head.etag });
+      const file = new File([bytes], targetName, { type: 'application/epub+zip' });
+      if (head?.etag) {
+        cacheCloudFile(cache, targetPath, { file, etag: head.etag });
+        void putCachedCloudBookFile(targetPath, file, head.etag);
+      }
       return file;
     })();
     cache.pendingFiles.set(source.path, task);
@@ -223,20 +371,17 @@ export const loadCloudBookCover = async (source: CloudShelfBook): Promise<Blob |
   if (!task) {
     task = withCloudCoverSlot(async () => {
       check();
-      let cover: Blob | null = null;
-      const coverPath = source.path.slice(0, source.path.lastIndexOf('/')) + '/cover.png';
-      if (source.coverPath === coverPath) {
-        const bytes = await provider.readBinary(coverPath);
-        check();
-        if (bytes) cover = new Blob([bytes], { type: 'image/png' });
-      }
+      let cover = await getCachedCloudCover(source.sourceHash);
+      check();
       if (!cover) {
-        const { file } = await readCloudBook(source);
-        const { book } = await new DocumentLoader(file).open();
-        try {
-          cover = await book.getCover();
-        } finally {
-          await book.destroy?.();
+        const coverPath = source.path.slice(0, source.path.lastIndexOf('/')) + '/cover.png';
+        if (source.coverPath === coverPath) {
+          const bytes = await provider.readBinary(coverPath).catch(() => null);
+          check();
+          if (bytes) {
+            cover = new Blob([bytes], { type: 'image/png' });
+            void putCachedCloudCover(source.sourceHash, cover);
+          }
         }
       }
       check();
@@ -264,6 +409,20 @@ export const openCloudBookOnline = async (source: CloudShelfBook): Promise<Book>
   const metadata = await readCloudImportMetadata(file);
   const hash = await partialMD5(file);
   check();
+  void getCachedCloudCover(source.sourceHash).then(async (existing) => {
+    if (existing) return;
+    try {
+      const { book } = await new DocumentLoader(file).open();
+      try {
+        const cover = await book.getCover();
+        if (cover) await putCachedCloudCover(source.sourceHash, cover);
+      } finally {
+        await book.destroy?.();
+      }
+    } catch {
+      // Cover extraction is best-effort and must not affect reading.
+    }
+  });
   return createCloudReadingSession({
     file,
     sourceHash: hash,
@@ -304,7 +463,7 @@ export const uploadLocalBookToCloud = async (book: Book): Promise<void> => {
   const content = await store.loadBookFile(book);
   check();
   if (!content) throw new Error('Local book file not found.');
-  const file = new File([content.bytes], 'book.epub');
+  const file = new File([content.bytes], 'book.epub', { type: 'application/epub+zip' });
   const hash = await partialMD5(file);
   const cloudBook: Book = {
     hash,
@@ -315,6 +474,20 @@ export const uploadLocalBookToCloud = async (book: Book): Promise<void> => {
     createdAt: book.createdAt,
     updatedAt: Date.now(),
   };
+  const previous = parseRemoteLibraryIndex(await provider.readText('/Readest/library.json'));
+  check();
+  const books = new Map(
+    (Array.isArray(previous?.books) ? previous.books : [])
+      .filter((b) => b && typeof b.hash === 'string')
+      .map((b) => [b.hash, b]),
+  );
+  const duplicate = [...books.values()].find(
+    (item) => !item.deletedAt && item.hash !== hash && isSameBookTitleAndAuthor(item, cloudBook),
+  );
+  if (duplicate) {
+    cache.expires = 0;
+    return;
+  }
   const path = buildBookFilePath('/', cloudBook);
   if (!(await provider.head(path))) {
     check();
@@ -324,21 +497,17 @@ export const uploadLocalBookToCloud = async (book: Book): Promise<void> => {
   }
   check();
   const cover = await store.loadBookCover(book);
-  if (cover) {
+  const coverBytes = cover?.bytes ?? (await extractCloudBookCover(file));
+  if (coverBytes) {
     check();
     await provider.writeBinary(
       path.slice(0, path.lastIndexOf('/')) + '/cover.png',
-      cover.bytes,
+      coverBytes,
       'image/png',
     );
+    void putCachedCloudCover(hash, new Blob([coverBytes], { type: 'image/png' }));
   }
   check();
-  const previous = parseRemoteLibraryIndex(await provider.readText('/Readest/library.json'));
-  const books = new Map(
-    (Array.isArray(previous?.books) ? previous.books : [])
-      .filter((b) => b && typeof b.hash === 'string')
-      .map((b) => [b.hash, b]),
-  );
   books.set(hash, cloudBook);
   const metadata = [...books.values()].map((item) => {
     const copy = stripDeviceLocalFields(item);

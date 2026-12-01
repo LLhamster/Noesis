@@ -14,6 +14,7 @@ vi.mock('@/store/libraryStore', () => ({
 
 vi.mock('@/services/readingAssistant/bookMetadata', () => ({
   readCloudImportMetadata: async () => ({ title: 'Example', author: 'Writer' }),
+  extractCloudBookCover: async () => null,
 }));
 
 vi.mock('@/services/environment', () => ({

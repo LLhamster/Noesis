@@ -1,8 +1,11 @@
 package com.example.httpreading.api;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,6 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.httpreading.common.web.CommonResponse;
 import com.example.httpreading.domain.entity.Books;
+import com.example.httpreading.domain.user.Reading;
+import com.example.httpreading.repository.ReadingRepository;
 import com.example.httpreading.service.BookMetadataNormalizer;
 import com.example.httpreading.service.BooksService;
 import com.example.httpreading.service.CloudBookImportService;
@@ -36,12 +41,20 @@ public class ClientLibraryController {
     private final BooksService booksService;
     private final CloudBookImportService cloudImports;
     private final CloudBookIndexService cloudIndex;
+    private final ReadingRepository readingRepository;
 
     public ClientLibraryController(BooksService booksService, CloudBookImportService cloudImports,
             CloudBookIndexService cloudIndex) {
+        this(booksService, cloudImports, cloudIndex, null);
+    }
+
+    @Autowired
+    public ClientLibraryController(BooksService booksService, CloudBookImportService cloudImports,
+            CloudBookIndexService cloudIndex, ReadingRepository readingRepository) {
         this.booksService = booksService;
         this.cloudImports = cloudImports;
         this.cloudIndex = cloudIndex;
+        this.readingRepository = readingRepository;
     }
 
     @PostMapping("/{bookId}/index")
@@ -81,20 +94,37 @@ public class ClientLibraryController {
     public CommonResponse<BookPage> list(@RequestParam(defaultValue = "0") @Min(0) int page,
             @RequestAttribute(JwtAuthFilter.ATTR_USER_ID) Long userId) {
         Page<Books> result = booksService.requestBooks(null, null, page, 20, "updatedAt", "desc");
-        List<BookSummary> books = result.getContent().stream()
+        List<Books> visibleBooks = result.getContent().stream()
             .filter(book -> (book.getSourceFilePath() != null
                     && ("epub".equalsIgnoreCase(book.getSourceFormat())
                         || "pdf".equalsIgnoreCase(book.getSourceFormat())))
                 || book.getCloudDrivePath() != null)
+            .toList();
+        List<Long> bookIds = visibleBooks.stream().map(Books::getId).toList();
+        Set<Long> readingBookIds = (readingRepository == null || bookIds.isEmpty())
+            ? Set.of()
+            : readingRepository.findByUserIdAndBookIdIn(userId, bookIds).stream()
+                .filter(ClientLibraryController::hasMeaningfulProgress)
+                .map(Reading::getBookId)
+                .collect(Collectors.toSet());
+        List<BookSummary> books = visibleBooks.stream()
             .map(book -> new BookSummary(book.getId(), book.getTitle(), book.getAuthor(),
                 book.getSourceFormat().toLowerCase(java.util.Locale.ROOT), book.getCloudDrivePath(),
-                "READY".equals(book.getParseStatus())))
+                "READY".equals(book.getParseStatus()), readingBookIds.contains(book.getId())))
             .toList();
         return CommonResponse.success(new BookPage(books, result.hasNext()));
     }
 
+    private static boolean hasMeaningfulProgress(Reading reading) {
+        if (reading == null) {
+            return false;
+        }
+        return (reading.getChapterIndex() != null && reading.getChapterIndex() > 1)
+                || (reading.getOffset() != null && reading.getOffset() > 0);
+    }
+
     public record BookSummary(Long id, String title, String author, String format, String cloudDrivePath,
-                              boolean indexReady) {}
+                              boolean indexReady, boolean hasProgress) {}
     public record BookPage(List<BookSummary> books, boolean hasNext) {}
     public record BookMetadata(
             @Size(max = 255) String title,

@@ -1,5 +1,6 @@
 package com.example.httpreading.repository;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.List;
 
@@ -10,6 +11,8 @@ import com.example.httpreading.domain.user.Reading;
 public interface ReadingRepository extends JpaRepository<Reading, Long>{
 
     Optional<Reading> findByBookIdAndUserId(Long bookId, Long userId);
+
+    List<Reading> findByUserIdAndBookIdIn(Long userId, Collection<Long> bookIds);
 
     List<Reading> findByBookId(Long bookId);
 

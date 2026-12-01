@@ -130,3 +130,67 @@ it('renders an early batch while the rest of the cloud shelf is still loading', 
     expect(screen.queryByRole('status', { name: 'Loading more books...' })).toBeNull(),
   );
 });
+
+it('filters cloud books by All / Reading / Unread and sorts by Title', async () => {
+  const readingBook = {
+    sourceHash: '1'.repeat(32),
+    path: `/Readest/books/${'1'.repeat(32)}/Reading.epub`,
+    name: 'Reading.epub',
+    title: 'Zebra Book',
+    author: 'Author A',
+  };
+  const unreadBook = {
+    sourceHash: '2'.repeat(32),
+    path: `/Readest/books/${'2'.repeat(32)}/Unread.epub`,
+    name: 'Unread.epub',
+    title: 'Alpha Book',
+    author: 'Author B',
+  };
+  localStorage.setItem('noesis-cloud-reading:v1', JSON.stringify([readingBook.sourceHash]));
+  state.load.mockResolvedValue([readingBook, unreadBook]);
+
+  render(<LibraryBookSources source='gdrive' {...props()} />);
+  await screen.findByRole('button', { name: 'Zebra Book' });
+  expect(screen.getByRole('button', { name: 'Alpha Book' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Reading' }));
+  expect(screen.getByRole('button', { name: 'Zebra Book' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Alpha Book' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Unread' }));
+  expect(screen.getByRole('button', { name: 'Alpha Book' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Zebra Book' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('tab', { name: 'All' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Recent' }));
+  expect(screen.getByRole('button', { name: 'Title' })).toBeTruthy();
+  localStorage.removeItem('noesis-cloud-reading:v1');
+});
+
+it('includes cloud books with backend progress in Reading without prior clicks', async () => {
+  localStorage.removeItem('noesis-cloud-reading:v1');
+  const backendReading = {
+    sourceHash: '3'.repeat(32),
+    path: `/Readest/books/${'3'.repeat(32)}/BackendReading.epub`,
+    name: 'BackendReading.epub',
+    title: 'Backend Progress Book',
+    author: 'Author C',
+    hasProgress: true,
+  };
+  const unreadBook = {
+    sourceHash: '4'.repeat(32),
+    path: `/Readest/books/${'4'.repeat(32)}/Unread.epub`,
+    name: 'Unread.epub',
+    title: 'Fresh Book',
+    author: 'Author D',
+    hasProgress: false,
+  };
+  state.load.mockResolvedValue([backendReading, unreadBook]);
+
+  render(<LibraryBookSources source='gdrive' {...props()} />);
+  await screen.findByRole('button', { name: 'Backend Progress Book' });
+
+  fireEvent.click(screen.getByRole('tab', { name: 'Reading' }));
+  expect(screen.getByRole('button', { name: 'Backend Progress Book' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Fresh Book' })).toBeNull();
+});
