@@ -175,8 +175,12 @@ jobs:
         run: |
           {
             echo "NEXT_PUBLIC_APP_PLATFORM=tauri"
-            echo "NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}"
-            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}"
+            if [ -n "${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}" ]; then
+              echo "NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}"
+            fi
+            if [ -n "${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}" ]; then
+              echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}"
+            fi
           } >> apps/readest-app/.env.local
 
       - name: Build and upload Android APK
