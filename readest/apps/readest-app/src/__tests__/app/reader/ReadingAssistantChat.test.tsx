@@ -551,4 +551,64 @@ describe('Reading Assistant reader panel', () => {
     await waitFor(() => expect(listReadingAssistantAnnotations).toHaveBeenCalledTimes(3));
     expect(screen.queryByText('Updated thought')).toBeNull();
   });
+  it('auto-scrolls to the bottom on load and keeps the selection and composer sticky', async () => {
+    vi.mocked(listReadingConversations).mockResolvedValueOnce([
+      {
+        id: 'session-1',
+        title: 'First conversation',
+        defaultConversation: true,
+        updatedAt: '2026-04-12T10:00:00Z',
+      },
+    ]);
+    vi.mocked(getReadingConversation)
+      .mockResolvedValueOnce({
+        before: 1,
+        turns: [
+          {
+            id: 2,
+            chapterIndex: 1,
+            question: 'Latest question?',
+            selectedText: null,
+            answer: 'Latest answer.',
+            sources: [],
+            status: 'completed',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        before: null,
+        turns: [
+          {
+            id: 1,
+            chapterIndex: 1,
+            question: 'Earlier question?',
+            selectedText: null,
+            answer: 'Earlier answer.',
+            sources: [],
+            status: 'completed',
+          },
+        ],
+      });
+
+    render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
+    const panel = screen.getByRole('region', { name: 'Reading conversation' });
+    Object.defineProperty(panel, 'scrollHeight', { configurable: true, value: 1200 });
+    Object.defineProperty(panel, 'clientHeight', { configurable: true, value: 400 });
+
+    await screen.findByText('Latest answer.');
+    await waitFor(() => expect(panel.scrollTop).toBe(1200));
+
+    const selectionQuote = screen.getByText('selected passage');
+    const composerForm = screen.getByRole('form', { name: 'Reading Assistant message' });
+    const stickyContainer = composerForm.parentElement!;
+    expect(stickyContainer.className).toContain('sticky');
+    expect(stickyContainer.className).toContain('bottom-0');
+    expect(stickyContainer.contains(selectionQuote)).toBe(true);
+
+    panel.scrollTop = 0;
+    fireEvent.scroll(panel);
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier messages' }));
+    await screen.findByText('Earlier answer.');
+    expect(panel.scrollTop).toBe(0);
+  });
 });
