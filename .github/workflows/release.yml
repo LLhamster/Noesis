@@ -1,0 +1,281 @@
+name: Release Noesis
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+  release:
+    types: [published]
+
+permissions: read-all
+
+jobs:
+  get-release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: readest
+    outputs:
+      release_id: ${{ steps.get-release.outputs.release_id }}
+      release_tag: ${{ steps.get-release.outputs.release_tag }}
+      release_note: ${{ steps.get-release-notes.outputs.release_note }}
+      release_version: ${{ steps.get-release-notes.outputs.release_version }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Get or create release
+        id: get-release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let release;
+            if (context.payload.release) {
+              release = context.payload.release;
+            } else if (context.eventName === 'push' && context.ref.startsWith('refs/tags/')) {
+              const tag = context.ref.replace('refs/tags/', '');
+              try {
+                release = (await github.rest.repos.getReleaseByTag({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  tag,
+                })).data;
+              } catch (err) {
+                if (err.status !== 404) throw err;
+                release = (await github.rest.repos.createRelease({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  tag_name: tag,
+                  name: tag,
+                  draft: false,
+                  prerelease: false,
+                })).data;
+              }
+            } else {
+              release = (await github.rest.repos.getLatestRelease({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+              })).data;
+            }
+            core.setOutput('release_id', release.id);
+            core.setOutput('release_tag', release.tag_name);
+      - name: Get release notes
+        id: get-release-notes
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('readest/apps/readest-app/package.json', 'utf8'));
+            const version = pkg.version;
+            const releaseNotesFile = JSON.parse(
+              fs.readFileSync('readest/apps/readest-app/release-notes.json', 'utf8')
+            );
+            const releaseNotes = (releaseNotesFile.releases && releaseNotesFile.releases[version]) || {};
+            const notes = releaseNotes.notes || [];
+            const releaseNote = notes.map((note, index) => `${index + 1}. ${note}`).join('\n');
+            core.setOutput('release_version', version);
+            core.setOutput('release_note', releaseNote);
+
+  build-tauri:
+    needs: get-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - os: macos-latest
+            release: macos
+            arch: universal
+            rust_target: x86_64-apple-darwin,aarch64-apple-darwin
+            args: '--target universal-apple-darwin'
+          - os: windows-latest
+            release: windows
+            arch: x86_64
+            rust_target: x86_64-pc-windows-msvc
+            args: '--target x86_64-pc-windows-msvc --bundles nsis'
+          - os: ubuntu-latest
+            release: android
+            arch: arm64
+            rust_target: aarch64-linux-android
+            android_args: '-t aarch64'
+          - os: ubuntu-latest
+            release: android
+            arch: armv7
+            rust_target: armv7-linux-androideabi
+            android_args: '-t armv7'
+          - os: ubuntu-latest
+            release: android
+            arch: legacy
+            rust_target: i686-linux-android,x86_64-linux-android
+            android_args: '-t i686 -t x86_64'
+
+    runs-on: ${{ matrix.config.os }}
+    timeout-minutes: ${{ matrix.config.release == 'android' && 110 || 90 }}
+    defaults:
+      run:
+        working-directory: readest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize git submodules
+        run: git submodule update --init --recursive
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: readest/pnpm-lock.yaml
+
+      - name: Setup Java (Android)
+        if: matrix.config.release == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Android SDK (Android)
+        if: matrix.config.release == 'android'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android NDK (Android)
+        if: matrix.config.release == 'android'
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Copy pdfjs-dist and simplecc-dist to public directory
+        run: pnpm --filter @readest/readest-app setup-vendors
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.config.rust_target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: readest
+          key: ${{ matrix.config.os }}-${{ matrix.config.release }}-${{ matrix.config.arch }}-cargo
+
+      - name: Create .env.local for Next.js
+        run: |
+          {
+            echo "NEXT_PUBLIC_APP_PLATFORM=tauri"
+            echo "NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}"
+          } >> apps/readest-app/.env.local
+
+      - name: Build and upload Android APK
+        if: matrix.config.release == 'android'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+          TAURI_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          cd apps/readest-app/
+          rm -rf src-tauri/gen/android
+          pnpm tauri android init
+          pnpm tauri icon ../../data/icons/readest-book.png
+          git checkout .
+
+          if [ -n "${{ secrets.ANDROID_KEY_BASE64 }}" ]; then
+            pushd src-tauri/gen/android
+            echo "keyAlias=${{ secrets.ANDROID_KEY_ALIAS }}" > keystore.properties
+            echo "password=${{ secrets.ANDROID_KEY_PASSWORD }}" >> keystore.properties
+            base64 -d <<< "${{ secrets.ANDROID_KEY_BASE64 }}" > "$RUNNER_TEMP/keystore.jks"
+            echo "storeFile=$RUNNER_TEMP/keystore.jks" >> keystore.properties
+            popd
+          fi
+
+          version=${{ needs.get-release.outputs.release_version }}
+          apk=Readest_${version}_${{ matrix.config.arch }}.apk
+          pnpm tauri android build ${{ matrix.config.android_args }}
+
+          if [ -f src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk ]; then
+            cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "$apk"
+          else
+            cp src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "$apk"
+          fi
+
+          gh release upload "${{ needs.get-release.outputs.release_tag }}" "$apk" --clobber
+          pnpm tauri signer sign "$apk"
+          gh release upload "${{ needs.get-release.outputs.release_tag }}" "$apk.sig" --clobber
+
+      - name: Build and upload desktop bundles (macOS & Windows)
+        uses: tauri-apps/tauri-action@v0
+        id: tauri
+        if: matrix.config.release != 'android'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NODE_OPTIONS: '--max-old-space-size=8192'
+        with:
+          projectPath: readest/apps/readest-app
+          tauriScript: pnpm tauri
+          releaseId: ${{ needs.get-release.outputs.release_id }}
+          releaseBody: ${{ needs.get-release.outputs.release_note }}
+          args: ${{ matrix.config.args || '' }}
+
+      - name: Upload release-notes.json to GitHub Release
+        if: matrix.config.release != 'android'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.get-release.outputs.release_tag }}" apps/readest-app/release-notes.json --clobber
+
+  update-android-latest-json:
+    needs: [get-release, build-tauri]
+    if: ${{ !cancelled() && needs.build-tauri.result == 'success' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge Android APKs into latest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.get-release.outputs.release_tag }}"
+          version="${{ needs.get-release.outputs.release_version }}"
+
+          gh release download "$tag" --pattern "latest.json" --clobber
+          if ! jq empty latest.json 2>/dev/null; then
+            echo "::error::Downloaded latest.json is not valid JSON; aborting."
+            exit 1
+          fi
+
+          gh release download "$tag" --pattern "Readest_${version}_*.apk.sig" --clobber
+          for arch in arm64 armv7 legacy; do
+            apk="Readest_${version}_${arch}.apk"
+            sig=$(cat "${apk}.sig")
+            jq --arg url "https://github.com/${GH_REPO}/releases/download/${tag}/${apk}" \
+               --arg sig "$sig" \
+               --arg key "android-${arch}" \
+               '.platforms[$key] = {signature: $sig, url: $url}' latest.json > tmp.json && mv tmp.json latest.json
+          done
+          jq '.platforms["android-universal"] = .platforms["android-armv7"]' latest.json > tmp.json && mv tmp.json latest.json
+
+          gh release upload "$tag" latest.json --clobber
