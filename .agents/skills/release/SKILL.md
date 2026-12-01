@@ -11,13 +11,13 @@ description: >-
 Follow these steps whenever the user asks to release a new version ("发版"):
 
 ## 1. Determine Version & Gather Changes
-1. Read `readest/apps/readest-app/package.json` to get the current `version` (e.g. `0.12.16`).
-   - Note: `readest/apps/readest-app/src-tauri/tauri.conf.json` already sets `"version": "../package.json"`, so `package.json` is the single source of truth for the app version.
-2. Unless the user specifies a version (e.g. `0.13.0`), bump the patch version by 1 (e.g. `0.12.16` -> `0.12.17`).
+1. Read `reading_assistant/VERSION` (e.g. `v0.3.18`) and `readest/apps/readest-app/package.json` to get the current Noesis `version`.
+   - Note: `readest/apps/readest-app/src-tauri/tauri.conf.json` already sets `"version": "../package.json"`. Always keep `reading_assistant/VERSION` (`v<new_version>`) and `readest/apps/readest-app/package.json` (`<new_version>`) in sync.
+2. Unless the user specifies a version (e.g. `0.4.0`), bump the patch version by 1 (e.g. `0.3.18` -> `0.3.19`).
 3. Inspect recent commits since the last tag (`git describe --tags --abbrev=0 2>/dev/null` or `git log -n 20 --oneline`) to summarize user-facing features and bug fixes.
 
 ## 2. Update Version and Release Notes
-1. Update `"version"` in `readest/apps/readest-app/package.json` to `<new_version>`.
+1. Update `reading_assistant/VERSION` to `v<new_version>` and `"version"` in `readest/apps/readest-app/package.json` to `<new_version>`.
 2. Prepend a new entry at the top of `"releases"` in `readest/apps/readest-app/release-notes.json` using today's date (`YYYY-MM-DD`) and concise Chinese user-facing `notes` (2–6 bullet items summarizing the key changes):
    ```json
    "<new_version>": {
@@ -33,7 +33,7 @@ Follow these steps whenever the user asks to release a new version ("发版"):
 ## 3. Commit, Push, and Tag
 1. Check `git status -s` and stage **only** the release-related files (plus any pending release config files if this is the initial release setup, never unrelated dirty files):
    ```bash
-   git add readest/apps/readest-app/package.json readest/apps/readest-app/release-notes.json
+   git add reading_assistant/VERSION readest/apps/readest-app/package.json readest/apps/readest-app/release-notes.json
    ```
 2. Commit and push to `main`:
    ```bash
