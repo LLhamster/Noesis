@@ -17,6 +17,7 @@ resume_text.txt
 
 # Local editor, OS and build files
 /.vscode/
+/.agents/
 .DS_Store
 node_modules/
 target/
