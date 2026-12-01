@@ -155,6 +155,38 @@ jobs:
         if: matrix.config.release == 'android'
         run: sdkmanager "ndk;28.2.13676358"
 
+      - name: Setup Gradle cache and Maven Central mirror (Android)
+        if: matrix.config.release == 'android'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Gradle Maven Central mirror (Android)
+        if: matrix.config.release == 'android'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/mirror.gradle" << 'EOF'
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+              }
+            }
+            repositories {
+              maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+            }
+          }
+          settingsEvaluated { settings ->
+            settings.pluginManagement {
+              repositories {
+                maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+                gradlePluginPortal()
+                google()
+                mavenCentral()
+              }
+            }
+          }
+          EOF
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
 
@@ -172,6 +204,7 @@ jobs:
           key: ${{ matrix.config.os }}-${{ matrix.config.release }}-${{ matrix.config.arch }}-cargo
 
       - name: Create .env.local for Next.js
+        shell: bash
         run: |
           {
             echo "NEXT_PUBLIC_APP_PLATFORM=tauri"
