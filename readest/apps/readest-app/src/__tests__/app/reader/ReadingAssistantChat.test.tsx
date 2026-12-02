@@ -557,7 +557,6 @@ describe('Reading Assistant reader panel', () => {
         id: 'session-1',
         title: 'First conversation',
         defaultConversation: true,
-        updatedAt: '2026-04-12T10:00:00Z',
       },
     ]);
     vi.mocked(getReadingConversation)
