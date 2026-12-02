@@ -1,5 +1,6 @@
 package com.example.httpreading.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -17,4 +18,8 @@ public interface ReadingAnnotationRepository extends JpaRepository<ReadingAnnota
     List<ReadingAnnotation> findByBookId(Long bookId);
 
     void deleteByBookId(Long bookId);
+
+    long countByUserId(Long userId);
+
+    long countByUserIdAndUpdatedAtBetween(Long userId, LocalDateTime start, LocalDateTime end);
 }

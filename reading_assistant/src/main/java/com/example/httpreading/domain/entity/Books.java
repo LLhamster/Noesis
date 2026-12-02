@@ -72,6 +72,12 @@ public class Books {
     @Column(name = "parse_error", columnDefinition = "text")
     private String parseError;
 
+    @Column(length = 32)
+    private String domain;
+
+    @Column(name = "domain_updated_at")
+    private LocalDateTime domainUpdatedAt;
+
     public Long getId(){
         return this.id;
     }
@@ -183,5 +189,21 @@ public class Books {
 
     public void setParseError(String parseError) {
         this.parseError = parseError;
+    }
+
+    public String getDomain() {
+        return domain;
+    }
+
+    public void setDomain(String domain) {
+        this.domain = domain;
+    }
+
+    public LocalDateTime getDomainUpdatedAt() {
+        return domainUpdatedAt;
+    }
+
+    public void setDomainUpdatedAt(LocalDateTime domainUpdatedAt) {
+        this.domainUpdatedAt = domainUpdatedAt;
     }
 }

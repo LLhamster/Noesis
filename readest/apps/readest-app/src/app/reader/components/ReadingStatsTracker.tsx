@@ -16,6 +16,8 @@ import { pushStats, pullStats } from '@/services/statistics/statsSync';
 import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { useSettingsStore } from '@/store/settingsStore';
 import { eventDispatcher } from '@/utils/event';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
+import { syncReadingAssistantStats } from '@/services/readingAssistant/readingStats';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
 
@@ -75,6 +77,7 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
 
   const pushToAllTargets = (db: StatisticsDb) => {
     if (syncEnabled()) runBestEffort(pushStats(db, new SyncClient()));
+    if (getReadingAssistantSession()) runBestEffort(syncReadingAssistantStats(db));
     const bookOrbitPush = bookOrbitStatsPush(db);
     if (bookOrbitPush) runBestEffort(bookOrbitPush);
   };

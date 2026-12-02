@@ -11,6 +11,9 @@ import { formatDuration } from '@/utils/duration';
 import { getLocale } from '@/utils/misc';
 import ReadingTimeChart from './ReadingTimeChart';
 import ReadingHeatmap from './ReadingHeatmap';
+import { ReadingReportSection } from './ReadingReportSection';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
+import { syncReadingAssistantStats } from '@/services/readingAssistant/readingStats';
 
 export const setReadingStatsDialogVisible = (visible: boolean) => {
   const dialog = document.getElementById('reading_stats_window');
@@ -33,6 +36,8 @@ const ReadingStatsContent: React.FC = () => {
   const { user } = useAuth();
   const [stats, setStats] = useState<ReadingStats | null>(null);
   const [failed, setFailed] = useState(false);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const hasAssistantSession = !!getReadingAssistantSession();
 
   useEffect(() => {
     if (!appService) return;
@@ -47,6 +52,13 @@ const ReadingStatsContent: React.FC = () => {
     StatisticsDb.open(appService)
       .then(async (db) => {
         await load(db);
+        if (getReadingAssistantSession()) {
+          await syncReadingAssistantStats(db)
+            .then(() => {
+              if (!cancelled) setSyncVersion((v) => v + 1);
+            })
+            .catch((err) => console.warn('Failed to sync reading assistant stats:', err));
+        }
         // Only an open book pulls stats, so from the library this device may
         // not have the account's other devices yet: show what's here, then pull.
         if (user && isSyncCategoryEnabled('stats')) {
@@ -87,6 +99,7 @@ const ReadingStatsContent: React.FC = () => {
 
   return (
     <div className='flex flex-col gap-6 pb-6'>
+      {hasAssistantSession && <ReadingReportSection syncVersion={syncVersion} />}
       <BoxedList title={_('Reading Time')} innerClassName='pe-4 py-4'>
         <ReadingTimeChart daily={daily} />
       </BoxedList>

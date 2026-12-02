@@ -3,6 +3,8 @@ package com.example.httpreading.modules.context.conversation;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface ReadingConversationTurnRepository extends JpaRepository<ReadingConversationTurn, Long> {
     List<ReadingConversationTurn> findByConversationIdAndIdLessThanOrderByIdDesc(
@@ -10,4 +12,7 @@ public interface ReadingConversationTurnRepository extends JpaRepository<Reading
 
     List<ReadingConversationTurn> findTop8ByConversationIdAndStatusOrderByIdDesc(
         String conversationId, String status);
+
+    @Query("select count(t) from ReadingConversationTurn t, ReadingConversation c where t.conversationId = c.id and c.userId = :userId")
+    long countByUserId(@Param("userId") Long userId);
 }

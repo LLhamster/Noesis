@@ -210,6 +210,20 @@ export class StatisticsDb {
     );
   }
 
+  async getBookHourBuckets(): Promise<
+    { bookMd5: string; quarter: number; seconds: number; pages: number }[]
+  > {
+    return this.db.select<{ bookMd5: string; quarter: number; seconds: number; pages: number }>(
+      `SELECT b.md5 AS bookMd5,
+              p.start_time / 900 AS quarter,
+              SUM(p.duration) AS seconds,
+              COUNT(DISTINCT p.page) AS pages
+       FROM page_stat_data p JOIN book b ON b.id = p.id_book
+       GROUP BY b.md5, quarter
+       ORDER BY quarter`,
+    );
+  }
+
   async getReadingTotals(): Promise<{ seconds: number; books: number; pages: number }> {
     const rows = await this.db.select<{ seconds: number; books: number; pages: number }>(
       `SELECT COALESCE(SUM(duration), 0) AS seconds,
