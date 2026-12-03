@@ -22,15 +22,40 @@ public final class ReadingStatsDtos {
         @Min(0) Integer pagesRead
     ) {}
 
+    public record ChapterBehaviorInput(
+        Long bookId,
+        String bookHash,
+        @NotNull @Min(0) Integer chapterIndex,
+        @NotNull LocalDate date,
+        @NotNull @Min(0) Integer effectiveDurationSeconds,
+        @Min(0) Integer charactersRead,
+        @Min(0) Integer backtrackCount,
+        @Min(0) Integer repeatDwellCount,
+        @Min(0) Integer tocJumpCount,
+        @Min(0) Integer lookupCount,
+        @Min(0) Integer longestFocusSeconds,
+        @Size(max = 16) String viewportKind
+    ) {}
+
     public record SyncRequest(
         @NotBlank @Size(max = 64) String deviceId,
-        @NotNull @Valid List<BucketInput> buckets
-    ) {}
+        @NotNull @Valid List<BucketInput> buckets,
+        @Valid List<ChapterBehaviorInput> chapterBehaviors
+    ) {
+        public SyncRequest(String deviceId, List<BucketInput> buckets) {
+            this(deviceId, buckets, null);
+        }
+    }
 
     public record SyncResponse(
         int syncedBuckets,
-        int resolvedBooks
-    ) {}
+        int resolvedBooks,
+        int syncedChapterBehaviors
+    ) {
+        public SyncResponse(int syncedBuckets, int resolvedBooks) {
+            this(syncedBuckets, resolvedBooks, 0);
+        }
+    }
 
     public record UpdateDomainRequest(
         @NotBlank @Size(max = 32) String domain

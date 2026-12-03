@@ -7,6 +7,10 @@ import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { StatisticsDb } from '@/services/statistics/statisticsDb';
 import { TrackerCore, type FlushedEvent } from '@/services/statistics/trackerCore';
+import {
+  ReadingBehaviorAccumulator,
+  type ViewportKind,
+} from '@/services/statistics/readingBehaviorAccumulator';
 import { getBookHashFromKey, ttsSessionManager } from '@/services/tts/TTSSessionManager';
 import { DEFAULT_STATS_TRACKING_CONFIG } from '@/types/statistics';
 import { SyncClient } from '@/libs/sync';
@@ -17,9 +21,22 @@ import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
 import { useSettingsStore } from '@/store/settingsStore';
 import { eventDispatcher } from '@/utils/event';
 import { getReadingAssistantSession } from '@/services/readingAssistant/client';
-import { syncReadingAssistantStats } from '@/services/readingAssistant/readingStats';
+import {
+  buildChapterBehaviorInputs,
+  syncReadingAssistantStats,
+} from '@/services/readingAssistant/readingStats';
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+
+const detectViewportKind = (): ViewportKind => {
+  if (typeof document !== 'undefined' && document.documentElement.dataset.eink === 'true') {
+    return 'eink';
+  }
+  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+    return 'mobile';
+  }
+  return 'desktop';
+};
 
 // Statistics are best-effort telemetry: a failed write or sync (e.g. the
 // statistics DB torn down mid-flight on app teardown -> "database ... not
@@ -36,6 +53,7 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
   const getBookData = useBookDataStore((s) => s.getBookData);
   const { user } = useAuth();
   const coreRef = useRef(new TrackerCore(DEFAULT_STATS_TRACKING_CONFIG));
+  const behaviorRef = useRef(new ReadingBehaviorAccumulator(DEFAULT_STATS_TRACKING_CONFIG));
   const dbRef = useRef<StatisticsDb | null>(null);
   const idleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,7 +95,12 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
 
   const pushToAllTargets = (db: StatisticsDb) => {
     if (syncEnabled()) runBestEffort(pushStats(db, new SyncClient()));
-    if (getReadingAssistantSession()) runBestEffort(syncReadingAssistantStats(db));
+    if (getReadingAssistantSession()) {
+      const chapterBehaviors = bookMd5
+        ? buildChapterBehaviorInputs(bookMd5, behaviorRef.current.getSnapshots())
+        : [];
+      runBestEffort(syncReadingAssistantStats(db, chapterBehaviors));
+    }
     const bookOrbitPush = bookOrbitStatsPush(db);
     if (bookOrbitPush) runBestEffort(bookOrbitPush);
   };
@@ -125,24 +148,57 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
 
   const armIdle = () => {
     if (idleRef.current) clearTimeout(idleRef.current);
-    idleRef.current = setTimeout(
-      () => void persist(coreRef.current.onIdle(nowSec())),
-      DEFAULT_STATS_TRACKING_CONFIG.idleTimeoutSeconds * 1000,
-    );
+    idleRef.current = setTimeout(() => {
+      const ts = nowSec();
+      behaviorRef.current.onIdle(ts);
+      void persist(coreRef.current.onIdle(ts));
+    }, DEFAULT_STATS_TRACKING_CONFIG.idleTimeoutSeconds * 1000);
   };
 
-  const openPageAt = (info: { current?: number; total: number } | undefined) => {
+  const openPageAt = (
+    info: { current?: number; total: number } | undefined,
+    chapterIndex?: number,
+  ) => {
     if (!info) return;
-    void persist(coreRef.current.onPage((info.current ?? 0) + 1, info.total || 1, nowSec()));
+    const ts = nowSec();
+    const pageCurrent = (info.current ?? 0) + 1;
+    const pageTotal = info.total || 1;
+    behaviorRef.current.onRelocate({
+      chapterIndex: chapterIndex ?? 0,
+      pageCurrent,
+      pageTotal,
+      viewportKind: detectViewportKind(),
+      nowSeconds: ts,
+    });
+    void persist(coreRef.current.onPage(pageCurrent, pageTotal, ts));
     armIdle();
   };
 
   // Page changes drive the tracker.
   useEffect(() => {
     if (ttsPlayingRef.current) return;
-    openPageAt(progress?.pageinfo);
+    openPageAt(progress?.pageinfo, progress?.section?.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [progress?.pageinfo]);
+  }, [progress?.pageinfo, progress?.section?.current]);
+
+  // Dictionary / translation lookup signals for the active book.
+  useEffect(() => {
+    const bookHash = getBookHashFromKey(bookKey);
+    const onLookup = (event: Event) => {
+      const detail = (event as CustomEvent).detail as {
+        bookKey?: string;
+        chapterIndex?: number;
+      };
+      if (detail?.bookKey && getBookHashFromKey(detail.bookKey) !== bookHash) return;
+      const chapterIndex =
+        detail?.chapterIndex ?? getBookProgress(bookKey)?.section?.current ?? 0;
+      behaviorRef.current.onLookup(chapterIndex, nowSec(), detectViewportKind());
+      schedulePush();
+    };
+    eventDispatcher.on('reading-lookup', onLookup);
+    return () => eventDispatcher.off('reading-lookup', onLookup);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookKey]);
 
   // Hand the clock to TtsStatsRecorder while this book is read aloud, and take
   // it back afterwards. TTS turns pages to follow the narration, so without
@@ -158,9 +214,12 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
       ttsPlayingRef.current = playing;
       if (playing) {
         if (idleRef.current) clearTimeout(idleRef.current);
-        void persist(coreRef.current.onIdle(nowSec()));
+        const ts = nowSec();
+        behaviorRef.current.onIdle(ts);
+        void persist(coreRef.current.onIdle(ts));
       } else {
-        openPageAt(getBookProgress(bookKey)?.pageinfo);
+        const currentProgress = getBookProgress(bookKey);
+        openPageAt(currentProgress?.pageinfo, currentProgress?.section?.current);
       }
     };
     eventDispatcher.on('tts-playback-state', onPlaybackState);
@@ -173,7 +232,9 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
     const onVis = () => {
       if (document.visibilityState === 'hidden') {
         if (idleRef.current) clearTimeout(idleRef.current);
-        void persist(coreRef.current.onHide(nowSec()));
+        const ts = nowSec();
+        behaviorRef.current.onHide(ts);
+        void persist(coreRef.current.onHide(ts));
       }
     };
     document.addEventListener('visibilitychange', onVis);
@@ -186,8 +247,10 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
     return () => {
       if (idleRef.current) clearTimeout(idleRef.current);
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
+      const ts = nowSec();
+      behaviorRef.current.onClose(ts);
       runBestEffort(
-        persist(coreRef.current.onClose(nowSec())).then(() => {
+        persist(coreRef.current.onClose(ts)).then(() => {
           if (dbRef.current) pushToAllTargets(dbRef.current);
           return undefined;
         }),

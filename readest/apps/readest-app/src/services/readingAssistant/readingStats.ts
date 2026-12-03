@@ -12,6 +12,11 @@ const DEVICE_ID_STORAGE_KEY = 'reading_assistant_stats_device_id';
 
 export type ReportRange = 'week' | 'month' | 'year' | 'all';
 
+import type {
+  ChapterBehaviorSnapshot,
+  ViewportKind,
+} from '@/services/statistics/readingBehaviorAccumulator';
+
 export interface ReadingStatsBucketInput {
   bookId?: number;
   bookHash: string;
@@ -19,6 +24,21 @@ export interface ReadingStatsBucketInput {
   hour: number;
   durationSeconds: number;
   pagesRead: number;
+}
+
+export interface ReadingChapterBehaviorInput {
+  bookId?: number;
+  bookHash: string;
+  chapterIndex: number;
+  date: string;
+  effectiveDurationSeconds: number;
+  charactersRead: number;
+  backtrackCount: number;
+  repeatDwellCount: number;
+  tocJumpCount: number;
+  lookupCount: number;
+  longestFocusSeconds: number;
+  viewportKind?: ViewportKind;
 }
 
 export interface ReadingReportOverview {
@@ -173,23 +193,59 @@ export const buildReadingStatsBuckets = (
   return [...merged.values()];
 };
 
+export const buildChapterBehaviorInputs = (
+  bookHash: string,
+  snapshots: ChapterBehaviorSnapshot[],
+  resolveBookId: (bookMd5: string) => number | null = getReadingAssistantBookId,
+): ReadingChapterBehaviorInput[] => {
+  if (!bookHash || snapshots.length === 0) return [];
+  const bookId = resolveBookId(bookHash) ?? undefined;
+  return snapshots
+    .filter(
+      (s) =>
+        s.effectiveDurationSeconds > 0 ||
+        s.backtrackCount > 0 ||
+        s.tocJumpCount > 0 ||
+        s.lookupCount > 0,
+    )
+    .map((s) => ({
+      ...(bookId ? { bookId } : {}),
+      bookHash,
+      chapterIndex: s.chapterIndex,
+      date: s.date,
+      effectiveDurationSeconds: s.effectiveDurationSeconds,
+      charactersRead: s.charactersRead,
+      backtrackCount: s.backtrackCount,
+      repeatDwellCount: s.repeatDwellCount,
+      tocJumpCount: s.tocJumpCount,
+      lookupCount: s.lookupCount,
+      longestFocusSeconds: s.longestFocusSeconds,
+      ...(s.viewportKind ? { viewportKind: s.viewportKind } : {}),
+    }));
+};
+
 export const syncReadingAssistantStats = async (
   db: StatisticsDb,
-): Promise<{ syncedBuckets: number; resolvedBooks: number } | null> => {
+  chapterBehaviors: ReadingChapterBehaviorInput[] = [],
+): Promise<{ syncedBuckets: number; resolvedBooks: number; syncedChapterBehaviors?: number } | null> => {
   if (!getReadingAssistantSession()) return null;
   const rows = await db.getBookHourBuckets();
   const buckets = buildReadingStatsBuckets(rows);
-  if (buckets.length === 0) return { syncedBuckets: 0, resolvedBooks: 0 };
-  return authorizedRequest<{ syncedBuckets: number; resolvedBooks: number }>(
-    '/api/user/reading-stats/sync',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        deviceId: getReadingStatsDeviceId(),
-        buckets,
-      }),
-    },
-  );
+  if (buckets.length === 0 && chapterBehaviors.length === 0) {
+    return { syncedBuckets: 0, resolvedBooks: 0, syncedChapterBehaviors: 0 };
+  }
+  return authorizedRequest<{
+    syncedBuckets: number;
+    resolvedBooks: number;
+    syncedChapterBehaviors?: number;
+  }>('/api/user/reading-stats/sync', {
+    method: 'POST',
+    body: JSON.stringify({
+      deviceId: getReadingStatsDeviceId(),
+      buckets,
+      ...(chapterBehaviors.length > 0 ? { chapterBehaviors } : {}),
+    }),
+  });
 };
 
 export const fetchReadingStatsReport = async (params: {

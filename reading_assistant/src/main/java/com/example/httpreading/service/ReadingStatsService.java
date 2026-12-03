@@ -16,12 +16,14 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 
 import com.example.httpreading.domain.entity.Books;
+import com.example.httpreading.domain.user.ReadingChapterBehaviorBucket;
 import com.example.httpreading.domain.user.ReadingTimeBucket;
 import com.example.httpreading.domain.user.UserBookDomain;
 import com.example.httpreading.dto.ReadingStatsDtos.BookDomainResponse;
 import com.example.httpreading.dto.ReadingStatsDtos.BookStat;
 import com.example.httpreading.dto.ReadingStatsDtos.BookStatsResponse;
 import com.example.httpreading.dto.ReadingStatsDtos.BucketInput;
+import com.example.httpreading.dto.ReadingStatsDtos.ChapterBehaviorInput;
 import com.example.httpreading.dto.ReadingStatsDtos.DailyStat;
 import com.example.httpreading.dto.ReadingStatsDtos.DomainStat;
 import com.example.httpreading.dto.ReadingStatsDtos.Highlights;
@@ -35,6 +37,7 @@ import com.example.httpreading.modules.context.conversation.ReadingConversationT
 import com.example.httpreading.modules.profile.service.BookCategoryService;
 import com.example.httpreading.repository.BooksRepository;
 import com.example.httpreading.repository.ReadingAnnotationRepository;
+import com.example.httpreading.repository.ReadingChapterBehaviorBucketRepository;
 import com.example.httpreading.repository.ReadingTimeBucketRepository;
 import com.example.httpreading.repository.UserBookDomainRepository;
 import org.slf4j.Logger;
@@ -47,6 +50,7 @@ public class ReadingStatsService {
     private static final Logger log = LoggerFactory.getLogger(ReadingStatsService.class);
 
     private final ReadingTimeBucketRepository bucketRepository;
+    private final ReadingChapterBehaviorBucketRepository chapterBehaviorRepository;
     private final UserBookDomainRepository userBookDomainRepository;
     private final BooksRepository booksRepository;
     private final BookCategoryService bookCategoryService;
@@ -55,12 +59,14 @@ public class ReadingStatsService {
 
     public ReadingStatsService(
             ReadingTimeBucketRepository bucketRepository,
+            ReadingChapterBehaviorBucketRepository chapterBehaviorRepository,
             UserBookDomainRepository userBookDomainRepository,
             BooksRepository booksRepository,
             BookCategoryService bookCategoryService,
             ReadingAnnotationRepository annotationRepository,
             ReadingConversationTurnRepository conversationTurnRepository) {
         this.bucketRepository = bucketRepository;
+        this.chapterBehaviorRepository = chapterBehaviorRepository;
         this.userBookDomainRepository = userBookDomainRepository;
         this.booksRepository = booksRepository;
         this.bookCategoryService = bookCategoryService;
@@ -76,7 +82,7 @@ public class ReadingStatsService {
         int synced = 0;
 
         for (BucketInput input : request.buckets()) {
-            Long bookId = resolveBookId(input, hashCache);
+            Long bookId = resolveBookId(input.bookId(), input.bookHash(), hashCache);
             if (bookId == null) {
                 continue;
             }
@@ -90,11 +96,14 @@ public class ReadingStatsService {
             bucket.setStatDate(input.date());
             bucket.setStatHour(input.hour());
             bucket.setDurationSeconds(Math.max(0, input.durationSeconds()));
-            bucket.setPagesRead(input.pagesRead() == null ? 0 : Math.max(0, input.pagesRead()));
+            bucket.setPagesRead(nonNegative(input.pagesRead()));
             bucketRepository.save(bucket);
             synced++;
             booksToClassify.add(bookId);
         }
+
+        int syncedChapterBehaviors = syncChapterBehaviors(
+            userId, deviceId, request.chapterBehaviors(), hashCache, booksToClassify);
 
         List<Long> unclassifiedBookIds = new ArrayList<>();
         if (!booksToClassify.isEmpty()) {
@@ -108,7 +117,7 @@ public class ReadingStatsService {
             CompletableFuture.runAsync(() -> classifyBooksBestEffort(unclassifiedBookIds));
         }
 
-        return new SyncResponse(synced, booksToClassify.size());
+        return new SyncResponse(synced, booksToClassify.size(), syncedChapterBehaviors);
     }
 
     public ReportResponse getReport(
@@ -360,20 +369,74 @@ public class ReadingStatsService {
         return bookCategoryService.allowedCategories();
     }
 
-    private Long resolveBookId(BucketInput input, Map<String, Long> hashCache) {
-        if (input.bookId() != null && input.bookId() > 0) {
-            return input.bookId();
+    private int syncChapterBehaviors(
+            Long userId,
+            String deviceId,
+            List<ChapterBehaviorInput> inputs,
+            Map<String, Long> hashCache,
+            Set<Long> booksToClassify) {
+        if (inputs == null || inputs.isEmpty()) {
+            return 0;
         }
-        if (input.bookHash() == null || input.bookHash().isBlank()) {
+        int synced = 0;
+        for (ChapterBehaviorInput input : inputs) {
+            Long bookId = resolveBookId(input.bookId(), input.bookHash(), hashCache);
+            if (bookId == null) {
+                continue;
+            }
+            int chapterIndex = nonNegative(input.chapterIndex());
+            ReadingChapterBehaviorBucket bucket = chapterBehaviorRepository
+                .findByUserIdAndBookIdAndChapterIndexAndDeviceIdAndStatDate(
+                    userId, bookId, chapterIndex, deviceId, input.date())
+                .orElseGet(ReadingChapterBehaviorBucket::new);
+            bucket.setUserId(userId);
+            bucket.setBookId(bookId);
+            bucket.setChapterIndex(chapterIndex);
+            bucket.setDeviceId(deviceId);
+            bucket.setStatDate(input.date());
+            bucket.setEffectiveDurationSeconds(nonNegative(input.effectiveDurationSeconds()));
+            bucket.setCharactersRead(nonNegative(input.charactersRead()));
+            bucket.setBacktrackCount(nonNegative(input.backtrackCount()));
+            bucket.setRepeatDwellCount(nonNegative(input.repeatDwellCount()));
+            bucket.setTocJumpCount(nonNegative(input.tocJumpCount()));
+            bucket.setLookupCount(nonNegative(input.lookupCount()));
+            bucket.setLongestFocusSeconds(nonNegative(input.longestFocusSeconds()));
+            bucket.setViewportKind(normalizeViewportKind(input.viewportKind()));
+            chapterBehaviorRepository.save(bucket);
+            synced++;
+            booksToClassify.add(bookId);
+        }
+        return synced;
+    }
+
+    private Long resolveBookId(Long bookId, String bookHash, Map<String, Long> hashCache) {
+        if (bookId != null && bookId > 0) {
+            return bookId;
+        }
+        if (bookHash == null || bookHash.isBlank()) {
             return null;
         }
-        String hash = input.bookHash().trim();
+        String hash = bookHash.trim();
         if (hashCache.containsKey(hash)) {
             return hashCache.get(hash);
         }
         Long found = booksRepository.findBySourceHash(hash).map(Books::getId).orElse(null);
         hashCache.put(hash, found);
         return found;
+    }
+
+    private static int nonNegative(Integer value) {
+        return value == null ? 0 : Math.max(0, value);
+    }
+
+    private static String normalizeViewportKind(String rawViewportKind) {
+        if (rawViewportKind == null || rawViewportKind.isBlank()) {
+            return null;
+        }
+        return switch (rawViewportKind.trim().toLowerCase()) {
+            case "mobile", "desktop", "eink" -> rawViewportKind.trim().toLowerCase();
+            default -> null;
+        };
     }
 
     private void classifyBooksBestEffort(List<Long> bookIds) {

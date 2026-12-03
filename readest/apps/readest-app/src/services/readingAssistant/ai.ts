@@ -1,4 +1,5 @@
 import type { ReadingQuoteLocation } from './quoteNavigation';
+import type { TurnFeedbackPayload } from './turnFeedbackTracker';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { isTauriAppPlatform } from '@/services/environment';
 import {
@@ -112,6 +113,18 @@ export const getReadingConversation = async (
   (await requestAi(
     `${conversationPath(bookId)}/${encodeURIComponent(id)}/turns${before === undefined ? '' : `?before=${before}`}`,
   )) as ReadingConversationPage;
+
+export const submitTurnFeedback = async (
+  requestId: string,
+  payload: TurnFeedbackPayload,
+): Promise<void> => {
+  if (!requestId || !getReadingAssistantSession()) return;
+  try {
+    await requestAi(`/chat/turns/${encodeURIComponent(requestId)}/feedback`, 'POST', payload);
+  } catch (error) {
+    console.warn('[reading-assistant] failed to submit turn feedback:', error);
+  }
+};
 
 export const askReadingAssistant = async (
   input: {

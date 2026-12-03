@@ -1,6 +1,7 @@
 package com.example.httpreading.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
@@ -11,10 +12,12 @@ import java.util.List;
 import java.util.Optional;
 
 import com.example.httpreading.domain.entity.Books;
+import com.example.httpreading.domain.user.ReadingChapterBehaviorBucket;
 import com.example.httpreading.domain.user.ReadingTimeBucket;
 import com.example.httpreading.domain.user.UserBookDomain;
 import com.example.httpreading.dto.ReadingStatsDtos.BookDomainResponse;
 import com.example.httpreading.dto.ReadingStatsDtos.BucketInput;
+import com.example.httpreading.dto.ReadingStatsDtos.ChapterBehaviorInput;
 import com.example.httpreading.dto.ReadingStatsDtos.ReportResponse;
 import com.example.httpreading.dto.ReadingStatsDtos.SyncRequest;
 import com.example.httpreading.dto.ReadingStatsDtos.SyncResponse;
@@ -22,17 +25,20 @@ import com.example.httpreading.modules.context.conversation.ReadingConversationT
 import com.example.httpreading.modules.profile.service.BookCategoryService;
 import com.example.httpreading.repository.BooksRepository;
 import com.example.httpreading.repository.ReadingAnnotationRepository;
+import com.example.httpreading.repository.ReadingChapterBehaviorBucketRepository;
 import com.example.httpreading.repository.ReadingTimeBucketRepository;
 import com.example.httpreading.repository.UserBookDomainRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class ReadingStatsServiceTest {
     @Mock private ReadingTimeBucketRepository bucketRepository;
+    @Mock private ReadingChapterBehaviorBucketRepository chapterBehaviorRepository;
     @Mock private UserBookDomainRepository userBookDomainRepository;
     @Mock private BooksRepository booksRepository;
     @Mock private BookCategoryService bookCategoryService;
@@ -45,6 +51,7 @@ class ReadingStatsServiceTest {
     void setUp() {
         service = new ReadingStatsService(
             bucketRepository,
+            chapterBehaviorRepository,
             userBookDomainRepository,
             booksRepository,
             bookCategoryService,
@@ -147,5 +154,71 @@ class ReadingStatsServiceTest {
         assertEquals("历史", res.domain());
         assertEquals("USER", res.domainSource());
         verify(userBookDomainRepository).save(any(UserBookDomain.class));
+    }
+
+    @Test
+    void syncUpsertsChapterBehaviorIdempotentlyAndSanitizesFields() {
+        Books book = new Books();
+        book.setId(22L);
+        book.setDomain("技术");
+        ReadingChapterBehaviorBucket existing = new ReadingChapterBehaviorBucket();
+        existing.setId(99L);
+        existing.setEffectiveDurationSeconds(100);
+
+        when(booksRepository.findBySourceHash("abc123")).thenReturn(Optional.of(book));
+        when(booksRepository.findAllById(any())).thenReturn(List.of(book));
+        when(chapterBehaviorRepository.findByUserIdAndBookIdAndChapterIndexAndDeviceIdAndStatDate(
+            1L, 22L, 3, "dev-1", LocalDate.of(2026, 12, 3)))
+            .thenReturn(Optional.of(existing));
+
+        SyncResponse result = service.syncBuckets(1L, new SyncRequest(
+            "dev-1",
+            List.of(),
+            List.of(new ChapterBehaviorInput(
+                null, "abc123", 3, LocalDate.of(2026, 12, 3),
+                420, 2100, 2, 1, 1, 3, 300, "EINK"))));
+
+        assertEquals(0, result.syncedBuckets());
+        assertEquals(1, result.resolvedBooks());
+        assertEquals(1, result.syncedChapterBehaviors());
+
+        ArgumentCaptor<ReadingChapterBehaviorBucket> captor =
+            ArgumentCaptor.forClass(ReadingChapterBehaviorBucket.class);
+        verify(chapterBehaviorRepository).save(captor.capture());
+        ReadingChapterBehaviorBucket saved = captor.getValue();
+        assertEquals(99L, saved.getId());
+        assertEquals(420, saved.getEffectiveDurationSeconds());
+        assertEquals(2100, saved.getCharactersRead());
+        assertEquals(2, saved.getBacktrackCount());
+        assertEquals(1, saved.getRepeatDwellCount());
+        assertEquals(1, saved.getTocJumpCount());
+        assertEquals(3, saved.getLookupCount());
+        assertEquals(300, saved.getLongestFocusSeconds());
+        assertEquals("eink", saved.getViewportKind());
+    }
+
+    @Test
+    void syncNormalizesUnknownViewportKindToNull() {
+        Books book = new Books();
+        book.setId(22L);
+        book.setDomain("技术");
+        when(booksRepository.findAllById(any())).thenReturn(List.of(book));
+        when(chapterBehaviorRepository.findByUserIdAndBookIdAndChapterIndexAndDeviceIdAndStatDate(
+            1L, 22L, 1, "dev-1", LocalDate.of(2026, 12, 3)))
+            .thenReturn(Optional.empty());
+
+        service.syncBuckets(1L, new SyncRequest(
+            "dev-1",
+            List.of(),
+            List.of(new ChapterBehaviorInput(
+                22L, null, 1, LocalDate.of(2026, 12, 3),
+                60, null, -2, null, null, null, null, "tablet-unknown"))));
+
+        ArgumentCaptor<ReadingChapterBehaviorBucket> captor =
+            ArgumentCaptor.forClass(ReadingChapterBehaviorBucket.class);
+        verify(chapterBehaviorRepository).save(captor.capture());
+        assertEquals(0, captor.getValue().getBacktrackCount());
+        assertEquals(0, captor.getValue().getCharactersRead());
+        assertNull(captor.getValue().getViewportKind());
     }
 }
