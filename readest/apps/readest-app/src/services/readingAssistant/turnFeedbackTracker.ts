@@ -97,12 +97,7 @@ export class TurnFeedbackTracker {
     }
   }
 
-  markStopped(
-    requestId: string,
-    stage: TurnStoppedStage,
-    charCount: number,
-    nowMs: number,
-  ): void {
+  markStopped(requestId: string, stage: TurnStoppedStage, charCount: number, nowMs: number): void {
     if (!this.current || this.current.requestId !== requestId) return;
     this.current.payload.stoppedStage = stage;
     this.current.payload.stoppedAtCharCount = Math.max(0, Math.floor(charCount));

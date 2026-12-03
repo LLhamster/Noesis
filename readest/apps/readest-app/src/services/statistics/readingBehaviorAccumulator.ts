@@ -88,7 +88,11 @@ export class ReadingBehaviorAccumulator {
     if (previous !== null) {
       const sameChapter = previous.chapterIndex === chapterIndex;
       const elapsedSeconds = signal.nowSeconds - previous.atSeconds;
-      if (sameChapter && pageCurrent < previous.pageCurrent && elapsedSeconds <= BACKTRACK_WINDOW_SECONDS) {
+      if (
+        sameChapter &&
+        pageCurrent < previous.pageCurrent &&
+        elapsedSeconds <= BACKTRACK_WINDOW_SECONDS
+      ) {
         bucket.backtrackCount += 1;
       } else if (signal.isTocJump || Math.abs(chapterIndex - previous.chapterIndex) > 1) {
         bucket.tocJumpCount += 1;
@@ -116,7 +120,11 @@ export class ReadingBehaviorAccumulator {
 
   onLookup(chapterIndex: number, nowSeconds: number, viewportKind?: ViewportKind): void {
     const normalizedChapter = Math.max(0, Math.floor(chapterIndex));
-    const bucket = this.getOrCreateBucket(normalizedChapter, toLocalDateKey(nowSeconds), viewportKind);
+    const bucket = this.getOrCreateBucket(
+      normalizedChapter,
+      toLocalDateKey(nowSeconds),
+      viewportKind,
+    );
     bucket.lookupCount += 1;
   }
 
