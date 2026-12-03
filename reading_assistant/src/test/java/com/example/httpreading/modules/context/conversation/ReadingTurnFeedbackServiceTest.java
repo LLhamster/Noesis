@@ -51,7 +51,7 @@ class ReadingTurnFeedbackServiceTest {
         BusinessException ex = assertThrows(BusinessException.class, () ->
             service.recordFeedback(1L, "req-1", new TurnFeedbackRequest(
                 null, null, null, 1200L, true, null, null, null, null)));
-        assertEquals(ErrorCode.FORBIDDEN, ex.getErrorCode());
+        assertEquals(ErrorCode.FORBIDDEN.getCode(), ex.getCode());
     }
 
     @Test
