@@ -119,6 +119,10 @@ public class FinalAnswerService {
         if (plan == null || answer == null || answer.isBlank()) {
             return "";
         }
+        String surveillanceIssue = ReadingContextCueBuilder.detectSurveillanceLeakIssue(answer);
+        if (!surveillanceIssue.isBlank()) {
+            return surveillanceIssue;
+        }
         AnswerRequirement requirement = plan.answerRequirement();
         if (requirement == null) {
             return "";
