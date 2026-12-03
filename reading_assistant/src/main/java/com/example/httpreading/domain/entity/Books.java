@@ -75,6 +75,12 @@ public class Books {
     @Column(length = 32)
     private String domain;
 
+    @Column(name = "writing_style", length = 24)
+    private String writingStyle;
+
+    @Column(name = "abstraction_level", length = 16)
+    private String abstractionLevel;
+
     @Column(name = "domain_updated_at")
     private LocalDateTime domainUpdatedAt;
 
@@ -197,6 +203,22 @@ public class Books {
 
     public void setDomain(String domain) {
         this.domain = domain;
+    }
+
+    public String getWritingStyle() {
+        return writingStyle;
+    }
+
+    public void setWritingStyle(String writingStyle) {
+        this.writingStyle = writingStyle;
+    }
+
+    public String getAbstractionLevel() {
+        return abstractionLevel;
+    }
+
+    public void setAbstractionLevel(String abstractionLevel) {
+        this.abstractionLevel = abstractionLevel;
     }
 
     public LocalDateTime getDomainUpdatedAt() {

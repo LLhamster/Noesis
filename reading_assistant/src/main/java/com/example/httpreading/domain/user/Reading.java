@@ -37,6 +37,12 @@ public class Reading {
     @Column(name = "cfi", length = 1000)
     private String cfi;
 
+    @Column(name = "max_progress_ratio")
+    private Double maxProgressRatio;
+
+    @Column(name = "funnel_stage", length = 24)
+    private String funnelStage;
+
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
@@ -118,6 +124,22 @@ public class Reading {
 
     public void setCfi(String cfi) {
         this.cfi = cfi;
+    }
+
+    public Double getMaxProgressRatio() {
+        return maxProgressRatio;
+    }
+
+    public void setMaxProgressRatio(Double maxProgressRatio) {
+        this.maxProgressRatio = maxProgressRatio;
+    }
+
+    public String getFunnelStage() {
+        return funnelStage;
+    }
+
+    public void setFunnelStage(String funnelStage) {
+        this.funnelStage = funnelStage;
     }
 
     public LocalDateTime getUpdatedAt() {

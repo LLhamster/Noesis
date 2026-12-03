@@ -58,6 +58,9 @@ public class ReadingAnnotation {
     @Column(name = "cfi", length = 1000)
     private String cfi;
 
+    @Column(name = "quote_intent", length = 32)
+    private String quoteIntent;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
@@ -102,6 +105,8 @@ public class ReadingAnnotation {
     public void setNoteContent(String noteContent) { this.noteContent = noteContent; }
     public String getCfi() { return cfi; }
     public void setCfi(String cfi) { this.cfi = cfi; }
+    public String getQuoteIntent() { return quoteIntent; }
+    public void setQuoteIntent(String quoteIntent) { this.quoteIntent = quoteIntent; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

@@ -16,8 +16,25 @@ import org.springframework.stereotype.Service;
 @Service
 public class BookCategoryService {
     public static final String OTHER = "其他";
+    public static final String STYLE_NARRATIVE = "narrative";
+    public static final String STYLE_THEORETICAL = "theoretical";
+    public static final String STYLE_PRACTICAL = "practical";
+    public static final String ABSTRACTION_LOW = "low";
+    public static final String ABSTRACTION_MEDIUM = "medium";
+    public static final String ABSTRACTION_HIGH = "high";
+
     private static final Set<String> ALLOWED = Set.of(
         "社会学", "技术", "历史", "文学", "哲学", "心理学", "英语", "职业成长", "经济学", OTHER);
+    private static final Set<String> ALLOWED_STYLES = Set.of(
+        STYLE_NARRATIVE, STYLE_THEORETICAL, STYLE_PRACTICAL);
+    private static final Set<String> ALLOWED_ABSTRACTIONS = Set.of(
+        ABSTRACTION_LOW, ABSTRACTION_MEDIUM, ABSTRACTION_HIGH);
+
+    public record BookMetadataProfile(
+        String domain,
+        String writingStyle,
+        String abstractionLevel
+    ) {}
 
     private final BooksRepository booksRepository;
     private final ModelClient modelClient;
@@ -41,6 +58,55 @@ public class BookCategoryService {
         }
         String trimmed = value.trim();
         return ALLOWED.contains(trimmed) ? trimmed : OTHER;
+    }
+
+    public String normalizeWritingStyle(String value) {
+        if (value == null || value.isBlank()) {
+            return STYLE_NARRATIVE;
+        }
+        String lower = value.trim().toLowerCase(Locale.ROOT);
+        return ALLOWED_STYLES.contains(lower) ? lower : STYLE_NARRATIVE;
+    }
+
+    public String normalizeAbstractionLevel(String value) {
+        if (value == null || value.isBlank()) {
+            return ABSTRACTION_MEDIUM;
+        }
+        String lower = value.trim().toLowerCase(Locale.ROOT);
+        return ALLOWED_ABSTRACTIONS.contains(lower) ? lower : ABSTRACTION_MEDIUM;
+    }
+
+    public BookMetadataProfile resolveProfile(Books book) {
+        if (book == null) {
+            return new BookMetadataProfile(OTHER, STYLE_NARRATIVE, ABSTRACTION_MEDIUM);
+        }
+        String domain = book.getDomain() != null && !book.getDomain().isBlank()
+            ? normalize(book.getDomain())
+            : resolve(book.getId(), null);
+        String style = book.getWritingStyle() != null && !book.getWritingStyle().isBlank()
+            ? normalizeWritingStyle(book.getWritingStyle())
+            : defaultStyleForDomain(domain);
+        String abstraction = book.getAbstractionLevel() != null && !book.getAbstractionLevel().isBlank()
+            ? normalizeAbstractionLevel(book.getAbstractionLevel())
+            : defaultAbstractionForDomain(domain);
+        return new BookMetadataProfile(domain, style, abstraction);
+    }
+
+    private static String defaultStyleForDomain(String domain) {
+        return switch (domain) {
+            case "历史", "文学" -> STYLE_NARRATIVE;
+            case "技术", "职业成长", "英语" -> STYLE_PRACTICAL;
+            case "哲学", "社会学", "经济学", "心理学" -> STYLE_THEORETICAL;
+            default -> STYLE_NARRATIVE;
+        };
+    }
+
+    private static String defaultAbstractionForDomain(String domain) {
+        return switch (domain) {
+            case "哲学", "社会学", "经济学" -> ABSTRACTION_HIGH;
+            case "文学", "英语", "职业成长" -> ABSTRACTION_LOW;
+            default -> ABSTRACTION_MEDIUM;
+        };
     }
 
     public String resolve(Long bookId, String explicitCategory) {
