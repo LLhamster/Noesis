@@ -449,20 +449,29 @@ export const UpdaterContent = ({
           },
         ];
       }
-      if (!targetLang.toLowerCase().startsWith('en')) {
+      setChangelogs(changelogs);
+      setLastShownReleaseNotesVersion(update.version);
+
+      const lowerLang = targetLang.toLowerCase();
+      if (!lowerLang.startsWith('en') && changelogs.length > 0) {
+        let hasTranslation = false;
         for (const entry of changelogs) {
+          const alreadyChinese =
+            lowerLang.startsWith('zh') && entry.notes.some((note) => /[\u4e00-\u9fff]/.test(note));
+          if (alreadyChinese) continue;
           try {
             // Preserve the original English `notes`; store the translation
             // separately so the "Show original" toggle can flip between them.
             entry.translatedNotes = await translate(entry.notes, { useCache: true });
+            hasTranslation = true;
           } catch (error) {
             console.log('Failed to translate changelog:', error);
           }
         }
+        if (hasTranslation) {
+          setChangelogs([...changelogs]);
+        }
       }
-
-      setChangelogs(changelogs);
-      setLastShownReleaseNotesVersion(newVersion);
     };
     if (update) {
       updateChangelogs(update);
