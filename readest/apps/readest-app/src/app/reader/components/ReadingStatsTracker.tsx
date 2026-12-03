@@ -29,7 +29,7 @@ import {
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 const detectViewportKind = (): ViewportKind => {
-  if (typeof document !== 'undefined' && document.documentElement.dataset.eink === 'true') {
+  if (typeof document !== 'undefined' && document.documentElement.dataset['eink'] === 'true') {
     return 'eink';
   }
   if (typeof window !== 'undefined' && window.innerWidth < 768) {
