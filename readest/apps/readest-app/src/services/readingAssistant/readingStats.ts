@@ -288,3 +288,31 @@ export const resetBookDomain = async (
     },
   );
 };
+
+export interface ReadingCoachInsights {
+  behaviorTrackingEnabled: boolean;
+  sampleStatus: string;
+  readingSampleCount: number;
+  qaSampleCount: number;
+  baselineCharsPerMinute: number;
+  focusTier: string | null;
+  learnedPreferences: { key: string; label: string; value: string }[];
+  recommendations: { code: string; title: string; detail: string }[];
+}
+
+export const fetchReadingCoachInsights = async (): Promise<ReadingCoachInsights> =>
+  authorizedRequest<ReadingCoachInsights>('/api/user/reading-coach/insights');
+
+export const updateBehaviorTrackingEnabled = async (
+  enabled: boolean,
+): Promise<ReadingCoachInsights> =>
+  authorizedRequest<ReadingCoachInsights>('/api/user/reading-coach/tracking', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
+
+export const resetBehaviorProfile = async (): Promise<void> => {
+  await authorizedRequest<null>('/api/user/reading-coach/profile', {
+    method: 'DELETE',
+  });
+};
