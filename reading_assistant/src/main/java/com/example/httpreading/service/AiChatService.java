@@ -1,5 +1,6 @@
 package com.example.httpreading.service;
 
+import java.util.List;
 import java.util.Map;
 
 import com.example.httpreading.modules.context.manager.ContextManager;
@@ -12,6 +13,7 @@ import com.example.httpreading.modules.cognition.messaging.LearningEventPublishe
 import com.example.httpreading.service.RagService.RagAnswer;
 import com.example.httpreading.service.ai.ChatPlan;
 import com.example.httpreading.service.ai.ChatStream;
+import com.example.httpreading.service.ai.CitedSourceExtractor;
 import com.example.httpreading.service.ai.AiChatExecutionResult;
 import com.example.httpreading.service.ai.CollectedEvidence;
 import com.example.httpreading.service.ai.EvidenceAggregator;
@@ -170,7 +172,15 @@ public class AiChatService {
             learningEventPublisher.publishAfterAnswer(request, contextId);
         }
 
-        AiChatResponse response = new AiChatResponse(answer, evidence.sources());
+        boolean hasSelection = request.getSelectedText() != null && !request.getSelectedText().isBlank();
+        CitedSourceExtractor.ExtractionResult extracted =
+            CitedSourceExtractor.extract(answer, evidence.items(), hasSelection);
+        String finalAnswerText = extracted.cleanedAnswer();
+        List<String> finalSources = !evidence.items().isEmpty()
+            ? extracted.citedSources()
+            : evidence.sources();
+
+        AiChatResponse response = new AiChatResponse(finalAnswerText, finalSources);
         response.setContextId(contextId);
         response.setSessionId(sessionId);
         response.setMemoryRefs(evidence.memoryRefs());

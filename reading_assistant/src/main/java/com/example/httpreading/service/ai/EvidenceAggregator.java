@@ -297,7 +297,7 @@ public class EvidenceAggregator {
     private List<String> sources(List<EvidenceItem> items) {
         Set<String> refs = new LinkedHashSet<>();
         for (EvidenceItem item : items) {
-            if (item.type().startsWith("rag") || "current_page".equals(item.type())) {
+            if (CitedSourceExtractor.isCitable(item)) {
                 refs.add(item.source());
             }
         }
@@ -319,9 +319,13 @@ public class EvidenceAggregator {
         }
         StringBuilder builder = new StringBuilder("已收集证据：\n");
         int index = 1;
+        int citableSeq = 1;
         for (EvidenceItem item : items) {
-            builder.append("【证据").append(index).append("】")
-                .append(item.source()).append("\n")
+            builder.append("【证据").append(index).append("】");
+            if (CitedSourceExtractor.isCitable(item)) {
+                builder.append("[S").append(citableSeq++).append("] ");
+            }
+            builder.append(item.source()).append("\n")
                 .append("type=").append(item.type());
             Object usage = item.metadata() == null ? null : item.metadata().get("usage");
             if (usage != null) {
