@@ -39,4 +39,15 @@ class RagHorizonFilterTest {
         assertFalse(noMinScore.has("min_score"));
         assertTrue(noMinScore.toString().contains("\"chapterIndex\":4"));
     }
+
+    @Test
+    void buildsCrossBookHorizonFilterWithPerBookChapterLteBounds() {
+        JSONObject filter = RagService.buildCrossBookHorizonFilter(java.util.Map.of(10L, 3, 12L, 0));
+        JSONArray should = filter.getJSONObject("bool").getJSONArray("should");
+        assertEquals(1, should.length());
+        assertEquals(1, filter.getJSONObject("bool").getInt("minimum_should_match"));
+        JSONArray pair = should.getJSONObject(0).getJSONObject("bool").getJSONArray("filter");
+        assertEquals(10L, pair.getJSONObject(0).getJSONObject("term").getLong("bookId"));
+        assertEquals(3, pair.getJSONObject(1).getJSONObject("range").getJSONObject("chapterIndex").getInt("lte"));
+    }
 }

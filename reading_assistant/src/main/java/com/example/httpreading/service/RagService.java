@@ -44,6 +44,9 @@ public class RagService {
     @Value("${rag.min-score:1.35}")
     private double minScore = 1.35d;
 
+    @Value("${rag.familiar-min-score:1.48}")
+    private double familiarMinScore = 1.48d;
+
     public RagService(EmbeddingService embeddingService,
                       ChunkRepository chunkRepository,
                       ModelClient modelClient,
@@ -95,11 +98,32 @@ public class RagService {
         return knnSearch(questionVector, topK <= 0 ? 3 : topK, bookId, chapterIndex, maxChapterIndex);
     }
 
+    public List<ChunkDoc> retrieveFromReadBooks(
+            java.util.Map<Long, Integer> readHorizonByBookId, String question, int topK) {
+        if (question == null || question.isBlank()
+                || readHorizonByBookId == null || readHorizonByBookId.isEmpty()) {
+            return List.of();
+        }
+        List<Float> questionVector = embeddingService.embed(question);
+        if (questionVector == null || questionVector.isEmpty()) {
+            return List.of();
+        }
+        JSONObject filterQuery = buildCrossBookHorizonFilter(readHorizonByBookId);
+        if (filterQuery == null) {
+            return List.of();
+        }
+        return executeKnnBody(
+            buildKnnSearchBodyWithFilter(questionVector, topK <= 0 ? 2 : topK, filterQuery, familiarMinScore));
+    }
+
     private List<ChunkDoc> knnSearch(
             List<Float> queryVector, int topK, Long bookId, Integer chapterIndex, Integer maxChapterIndex) {
-        try {
-            JSONObject body = buildKnnSearchBody(queryVector, topK, bookId, chapterIndex, maxChapterIndex, minScore);
+        JSONObject body = buildKnnSearchBody(queryVector, topK, bookId, chapterIndex, maxChapterIndex, minScore);
+        return executeKnnBody(body);
+    }
 
+    private List<ChunkDoc> executeKnnBody(JSONObject body) {
+        try {
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
             HttpEntity<String> entity = new HttpEntity<>(body.toString(), headers);
@@ -125,12 +149,44 @@ public class RagService {
         }
     }
 
+    static JSONObject buildCrossBookHorizonFilter(java.util.Map<Long, Integer> readHorizonByBookId) {
+        if (readHorizonByBookId == null || readHorizonByBookId.isEmpty()) {
+            return null;
+        }
+        JSONArray should = new JSONArray();
+        for (java.util.Map.Entry<Long, Integer> entry : readHorizonByBookId.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue() <= 0) {
+                continue;
+            }
+            JSONArray pair = new JSONArray();
+            pair.put(new JSONObject().put("term", new JSONObject().put("bookId", entry.getKey())));
+            pair.put(new JSONObject().put("range",
+                new JSONObject().put("chapterIndex", new JSONObject().put("lte", entry.getValue()))));
+            should.put(new JSONObject().put("bool", new JSONObject().put("filter", pair)));
+        }
+        if (should.isEmpty()) {
+            return null;
+        }
+        return new JSONObject().put("bool", new JSONObject()
+            .put("should", should)
+            .put("minimum_should_match", 1));
+    }
+
     static JSONObject buildKnnSearchBody(
             List<Float> queryVector,
             int topK,
             Long bookId,
             Integer chapterIndex,
             Integer maxChapterIndex,
+            double minScore) {
+        return buildKnnSearchBodyWithFilter(
+            queryVector, topK, buildFilterQuery(bookId, chapterIndex, maxChapterIndex), minScore);
+    }
+
+    static JSONObject buildKnnSearchBodyWithFilter(
+            List<Float> queryVector,
+            int topK,
+            JSONObject filterQuery,
             double minScore) {
         JSONObject script = new JSONObject();
         script.put("source", "cosineSimilarity(params.queryVector, 'vector') + 1.0");
@@ -141,7 +197,7 @@ public class RagService {
         script.put("params", new JSONObject().put("queryVector", queryVecArray));
 
         JSONObject scriptScore = new JSONObject();
-        scriptScore.put("query", buildFilterQuery(bookId, chapterIndex, maxChapterIndex));
+        scriptScore.put("query", filterQuery);
         scriptScore.put("script", script);
 
         JSONObject body = new JSONObject();
