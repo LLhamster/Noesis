@@ -59,6 +59,7 @@ vi.mock('@/services/readingAssistant/ai', async (importOriginal) => ({
   listReadingConversations: vi.fn(),
   getReadingConversation: vi.fn(),
   createReadingConversation: vi.fn(),
+  submitTurnFeedback: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('@/services/readingAssistant/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/services/readingAssistant/client')>();
@@ -98,13 +99,11 @@ import {
   getReadingConversation,
   listReadingConversations,
   stopReadingAnswer,
+  submitTurnFeedback,
 } from '@/services/readingAssistant/ai';
 import {
   createReadingAssistantAnnotation,
-  deleteReadingAssistantAnnotation,
   fetchReadingAssistantProgress,
-  listReadingAssistantAnnotations,
-  updateReadingAssistantAnnotation,
   saveReadingAssistantProgress,
 } from '@/services/readingAssistant/userState';
 
@@ -493,63 +492,58 @@ describe('Reading Assistant reader panel', () => {
       chapterIndex: 2,
       cfi: 'epubcfi(/6/4!/4/2:0)',
     });
-
-    fireEvent.change(screen.getByLabelText('Personal note'), {
-      target: { value: 'My personal thought' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save to account' }));
-
-    await waitFor(() =>
-      expect(createReadingAssistantAnnotation).toHaveBeenCalledWith({
-        bookId: 22,
-        chapterIndex: 2,
-        selectedText: 'selected passage',
-        noteContent: 'My personal thought',
-        cfi: 'epubcfi(/6/4!/4/2:0)',
-      }),
-    );
-    expect(await screen.findByText('My personal thought')).toBeTruthy();
+    expect(screen.queryByLabelText('Personal note')).toBeNull();
+    expect(screen.queryByText('My account notes')).toBeNull();
   });
-  it('edits an account note and reloads its updated value when reopening', async () => {
-    const note = {
+  it('renders markdown answers cleanly and saves an assistant answer to notes on demand', async () => {
+    vi.mocked(getReadingConversation).mockResolvedValueOnce({
+      before: null,
+      turns: [
+        {
+          id: 55,
+          chapterIndex: 2,
+          question: '什么是差序格局？',
+          selectedText: '差序格局',
+          quoteCfi: 'epubcfi(/6/4!/4/2:0)',
+          answer: '核心是**以自我为中心**的社会关系网：\n\n- 亲疏有别\n- 伸缩自如',
+          sources: ['第 2 章'],
+          status: 'completed',
+          requestId: 'req-55',
+        },
+      ],
+    });
+    vi.mocked(createReadingAssistantAnnotation).mockResolvedValueOnce({
       id: 99,
       bookId: 22,
       chapterIndex: 2,
       chapterTitle: 'Chapter 2',
-      selectedText: 'selected passage',
+      selectedText: '差序格局',
       color: 'yellow',
       markStyle: 'highlight',
-      noteContent: 'Initial thought',
-      cfi: null,
+      noteContent: '核心是**以自我为中心**的社会关系网：\n\n- 亲疏有别\n- 伸缩自如',
+      cfi: 'epubcfi(/6/4!/4/2:0)',
       updatedAt: null,
-    };
-    const updated = { ...note, noteContent: 'Updated thought' };
-    vi.mocked(listReadingAssistantAnnotations)
-      .mockResolvedValueOnce([note])
-      .mockResolvedValueOnce([updated])
-      .mockResolvedValueOnce([]);
-    vi.mocked(updateReadingAssistantAnnotation).mockResolvedValueOnce(updated);
-    vi.mocked(deleteReadingAssistantAnnotation).mockResolvedValueOnce(undefined);
-    const panel = render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit note' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Edit personal note' }), {
-      target: { value: 'Updated thought' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(await screen.findByText('Updated thought')).toBeTruthy();
-    expect(updateReadingAssistantAnnotation).toHaveBeenCalledWith(99, 'Updated thought');
-    expect(screen.queryByRole('button', { name: 'Return to reading position' })).toBeNull();
-    panel.unmount();
 
-    const reopened = render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
-    expect(await screen.findByText('Updated thought')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete note' }));
-    await waitFor(() => expect(screen.queryByText('Updated thought')).toBeNull());
-    expect(deleteReadingAssistantAnnotation).toHaveBeenCalledWith(99);
-    reopened.unmount();
     render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
-    await waitFor(() => expect(listReadingAssistantAnnotations).toHaveBeenCalledTimes(3));
-    expect(screen.queryByText('Updated thought')).toBeNull();
+
+    const strong = await screen.findByText('以自我为中心');
+    expect(strong.tagName).toBe('STRONG');
+    expect(screen.queryByText(/\*\*以自我为中心\*\*/)).toBeNull();
+    expect(screen.getByText('亲疏有别').tagName).toBe('LI');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save to notes' }));
+    await waitFor(() =>
+      expect(createReadingAssistantAnnotation).toHaveBeenCalledWith({
+        bookId: 22,
+        chapterIndex: 2,
+        selectedText: '差序格局',
+        noteContent: '核心是**以自我为中心**的社会关系网：\n\n- 亲疏有别\n- 伸缩自如',
+        cfi: 'epubcfi(/6/4!/4/2:0)',
+      }),
+    );
+    expect(submitTurnFeedback).toHaveBeenCalledWith('req-55', { savedToNote: true });
+    expect(await screen.findByRole('button', { name: 'Saved to notes' })).toBeTruthy();
   });
   it('auto-scrolls to the bottom on load and keeps the selection and composer sticky', async () => {
     vi.mocked(listReadingConversations).mockResolvedValueOnce([

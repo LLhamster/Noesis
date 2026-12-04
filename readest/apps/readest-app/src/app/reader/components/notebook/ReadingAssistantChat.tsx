@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { ArrowUpIcon, SquareIcon } from 'lucide-react';
+import { ArrowUpIcon, BookmarkCheckIcon, BookmarkPlusIcon, SquareIcon } from 'lucide-react';
 import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
+import ReadingAnswerMarkdown from './ReadingAnswerMarkdown';
 import { useTranslation } from '@/hooks/useTranslation';
 import { eventDispatcher } from '@/utils/event';
 import { useNotebookStore } from '@/store/notebookStore';
@@ -22,6 +23,7 @@ import {
   listReadingConversations,
   saveReadingAnswerMode,
   stopReadingAnswer,
+  submitTurnFeedback,
   type ReadingConversation,
   type ReadingConversationPage,
   type ReadingConversationTurn,
@@ -33,12 +35,8 @@ import {
 import { getReadingAssistantSelection } from '@/services/readingAssistant/selection';
 import {
   createReadingAssistantAnnotation,
-  deleteReadingAssistantAnnotation,
   fetchReadingAssistantProgress,
-  listReadingAssistantAnnotations,
   saveReadingAssistantProgress,
-  updateReadingAssistantAnnotation,
-  type AccountReadingAnnotation,
 } from '@/services/readingAssistant/userState';
 
 const ReadingMessage = ({
@@ -55,8 +53,8 @@ const ReadingMessage = ({
       role='group'
       aria-label={label}
       className={clsx(
-        'eink-bordered border-base-300 min-w-0 space-y-2 rounded-xl border p-3 text-sm leading-relaxed whitespace-pre-wrap break-words',
-        speaker === 'user' ? 'bg-base-200 ms-6' : 'bg-base-100 me-6',
+        'eink-bordered border-base-300 min-w-0 space-y-2 rounded-xl border p-3 text-sm leading-relaxed break-words',
+        speaker === 'user' ? 'bg-base-200 ms-6 whitespace-pre-wrap' : 'bg-base-100 me-6',
       )}
     >
       <p className='text-base-content/70 text-xs font-semibold'>{label}</p>
@@ -86,9 +84,8 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState(getReadingAnswerMode);
   const [selectedText, setSelectedText] = useState(() => getReadingAssistantSelection(bookKey));
-  const [noteDraft, setNoteDraft] = useState('');
-  const [editingNote, setEditingNote] = useState<{ id: number; text: string } | null>(null);
-  const [annotations, setAnnotations] = useState<AccountReadingAnnotation[]>([]);
+  const [savingTurnId, setSavingTurnId] = useState<number | null>(null);
+  const [savedTurnIds, setSavedTurnIds] = useState<number[]>([]);
   const [conversations, setConversations] = useState<ReadingConversation[]>([]);
   const [conversationId, setConversationId] = useState('');
   const activeConversation = useRef('');
@@ -105,7 +102,6 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   const [stopping, setStopping] = useState(false);
   const pendingRequest = useRef<string | null>(null);
   const busy = generation !== null;
-  const [savingNote, setSavingNote] = useState(false);
   const lastSyncedCfiRef = useRef<string | null>(null);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
@@ -123,8 +119,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   }, [bookKey]);
 
   useEffect(() => {
-    setAnnotations([]);
-    setEditingNote(null);
+    setSavedTurnIds([]);
     if (!getReadingAssistantSession()) return;
     let active = true;
     void fetchReadingAssistantProgress(bookId)
@@ -136,13 +131,6 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
       })
       .catch(() => {
         // Ignore initial progress fetch errors so the panel remains usable offline.
-      });
-    void listReadingAssistantAnnotations(bookId)
-      .then((items) => {
-        if (active) setAnnotations(items);
-      })
-      .catch(() => {
-        // Ignore initial annotation list errors.
       });
     return () => {
       active = false;
@@ -168,21 +156,22 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
     selectedText ||
     '';
 
-  const handleSaveAnnotation = async () => {
-    const passage = getLiveSelection().trim();
-    if (!passage) return;
-    setSavingNote(true);
+  const handleSaveTurnToNote = async (turn: ReadingConversationTurn) => {
+    if (savingTurnId !== null || savedTurnIds.includes(turn.id) || !turn.answer.trim()) return;
+    setSavingTurnId(turn.id);
     setError('');
     try {
-      const created = await createReadingAssistantAnnotation({
+      await createReadingAssistantAnnotation({
         bookId,
-        chapterIndex: Math.max(1, (progress?.index ?? 0) + 1),
-        selectedText: passage,
-        noteContent: noteDraft.trim() || undefined,
-        cfi: progress?.location ?? undefined,
+        chapterIndex: turn.chapterIndex,
+        selectedText: (turn.selectedText || turn.question).trim(),
+        noteContent: turn.answer.trim(),
+        cfi: turn.quoteCfi ?? progress?.location ?? undefined,
       });
-      setAnnotations((current) => [created, ...current]);
-      setNoteDraft('');
+      setSavedTurnIds((current) => (current.includes(turn.id) ? current : [...current, turn.id]));
+      if (turn.requestId) {
+        void submitTurnFeedback(turn.requestId, { savedToNote: true });
+      }
     } catch (cause) {
       setError(
         cause instanceof ReadingAssistantError
@@ -190,39 +179,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
           : _('Could not save annotation to your account.'),
       );
     } finally {
-      setSavingNote(false);
-    }
-  };
-
-  const handleUpdateAnnotation = async () => {
-    if (!editingNote || savingNote) return;
-    setSavingNote(true);
-    setError('');
-    try {
-      const updated = await updateReadingAssistantAnnotation(editingNote.id, editingNote.text);
-      setAnnotations((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-      setEditingNote(null);
-    } catch (cause) {
-      setError(
-        cause instanceof ReadingAssistantError
-          ? _(cause.message)
-          : _('Could not save annotation to your account.'),
-      );
-    } finally {
-      setSavingNote(false);
-    }
-  };
-
-  const handleDeleteAnnotation = async (annotationId: number) => {
-    try {
-      await deleteReadingAssistantAnnotation(annotationId);
-      setAnnotations((current) => current.filter((item) => item.id !== annotationId));
-    } catch (cause) {
-      setError(
-        cause instanceof ReadingAssistantError
-          ? _(cause.message)
-          : _('Could not delete annotation.'),
-      );
+      setSavingTurnId(null);
     }
   };
 
@@ -608,7 +565,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
           </ReadingMessage>
           <ReadingMessage speaker='assistant'>
             {turn.mode === 'quick' && <p className='text-base-content/70'>{_('Quick')}</p>}
-            <p>{turn.answer}</p>
+            {turn.answer && <ReadingAnswerMarkdown content={turn.answer} />}
             {terminalLabels[turn.status] && <p>{_(terminalLabels[turn.status]!)}</p>}
             {turn.status === 'generating' &&
               turn.requestId &&
@@ -629,6 +586,28 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
                 ))}
               </ul>
             )}
+            {turn.answer.trim() && turn.status !== 'generating' && (
+              <div className='flex justify-end pt-1'>
+                <button
+                  type='button'
+                  className='btn btn-ghost btn-xs eink-bordered gap-1'
+                  disabled={savingTurnId === turn.id || savedTurnIds.includes(turn.id)}
+                  onClick={() => void handleSaveTurnToNote(turn)}
+                >
+                  {savedTurnIds.includes(turn.id) ? (
+                    <>
+                      <BookmarkCheckIcon className='size-3.5' aria-hidden='true' />
+                      <span>{_('Saved to notes')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <BookmarkPlusIcon className='size-3.5' aria-hidden='true' />
+                      <span>{savingTurnId === turn.id ? _('Saving...') : _('Save to notes')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </ReadingMessage>
         </article>
       ))}
@@ -641,84 +620,10 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
             <p role='status'>
               {_(stageLabels[currentGeneration.stage] ?? 'Writing the answer...')}
             </p>
-            {currentGeneration.answer && <p>{currentGeneration.answer}</p>}
+            {currentGeneration.answer && (
+              <ReadingAnswerMarkdown content={currentGeneration.answer} isStreaming />
+            )}
           </ReadingMessage>
-        </div>
-      )}
-      {annotations.length > 0 && (
-        <div className='border-base-200 space-y-2 border-t pt-2 text-sm'>
-          <h4 className='font-medium'>{_('My account notes')}</h4>
-          <ul className='space-y-1.5'>
-            {annotations.map((item) => (
-              <li
-                key={item.id}
-                className='border-base-200 flex items-start justify-between gap-2 rounded border p-2'
-              >
-                {editingNote?.id === item.id ? (
-                  <div className='min-w-0 flex-1 space-y-2'>
-                    <textarea
-                      aria-label={_('Edit personal note')}
-                      className='textarea textarea-bordered w-full'
-                      value={editingNote.text}
-                      maxLength={10000}
-                      disabled={savingNote}
-                      onChange={(event) =>
-                        setEditingNote({ id: item.id, text: event.target.value })
-                      }
-                    />
-                    <button
-                      type='button'
-                      className='btn btn-sm'
-                      disabled={savingNote}
-                      onClick={() => void handleUpdateAnnotation()}
-                    >
-                      {_('Save changes')}
-                    </button>
-                    <button
-                      type='button'
-                      className='btn btn-ghost btn-sm'
-                      disabled={savingNote}
-                      onClick={() => setEditingNote(null)}
-                    >
-                      {_('Cancel')}
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type='button'
-                      className='flex-1 text-left'
-                      onClick={() => {
-                        if (item.cfi) getView(bookKey)?.goTo?.(item.cfi);
-                      }}
-                    >
-                      <p className='line-clamp-2 font-medium'>{item.selectedText}</p>
-                      {item.noteContent && (
-                        <p className='text-base-content/70 mt-0.5 text-xs'>{item.noteContent}</p>
-                      )}
-                    </button>
-                    <button
-                      type='button'
-                      className='btn btn-ghost btn-xs'
-                      disabled={savingNote || editingNote !== null}
-                      onClick={() => setEditingNote({ id: item.id, text: item.noteContent ?? '' })}
-                    >
-                      {_('Edit note')}
-                    </button>
-                  </>
-                )}
-                <button
-                  type='button'
-                  className='btn btn-ghost btn-xs text-error'
-                  aria-label={_('Delete note')}
-                  disabled={savingNote || editingNote?.id === item.id}
-                  onClick={() => void handleDeleteAnnotation(item.id)}
-                >
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
         </div>
       )}
       <div className='bg-base-100 border-base-200 sticky bottom-0 z-10 -mx-4 space-y-3 border-t px-4 pt-3 pb-4'>
@@ -743,26 +648,6 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
               {selectedText}
             </blockquote>
           )
-        )}
-        {selectedText && !questionContext && (
-          <div className='flex gap-2'>
-            <input
-              type='text'
-              aria-label={_('Personal note')}
-              className='input input-sm eink-bordered flex-1 text-sm'
-              value={noteDraft}
-              onChange={(event) => setNoteDraft(event.target.value)}
-              placeholder={_('Add personal note (optional)')}
-            />
-            <button
-              type='button'
-              className='btn btn-outline btn-sm eink-bordered shrink-0'
-              disabled={savingNote}
-              onClick={() => void handleSaveAnnotation()}
-            >
-              {savingNote ? _('Saving...') : _('Save to account')}
-            </button>
-          </div>
         )}
         <form
           aria-label={_('Reading Assistant message')}
