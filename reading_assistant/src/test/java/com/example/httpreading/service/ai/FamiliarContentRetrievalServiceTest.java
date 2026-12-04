@@ -66,6 +66,19 @@ class FamiliarContentRetrievalServiceTest {
         Reading oldReading = new Reading();
         oldReading.setBookId(10L);
         oldReading.setChapterIndex(4);
+        oldReading.setOffset(120);
+
+        Reading firstPageOnlyBook = new Reading();
+        firstPageOnlyBook.setBookId(12L);
+        firstPageOnlyBook.setChapterIndex(1);
+        firstPageOnlyBook.setOffset(0);
+        firstPageOnlyBook.setMaxProgressRatio(0.01d);
+
+        Reading importedOnlyBook = new Reading();
+        importedOnlyBook.setBookId(13L);
+        importedOnlyBook.setChapterIndex(2);
+        importedOnlyBook.setOffset(50);
+        importedOnlyBook.setFunnelStage("IMPORTED");
 
         Reading unopenedBook = new Reading();
         unopenedBook.setBookId(11L);
@@ -80,7 +93,8 @@ class FamiliarContentRetrievalServiceTest {
 
         when(annotationRepository.findByUserIdOrderByUpdatedAtDesc(1L)).thenReturn(List.of(matchingNote));
         when(booksRepository.findById(10L)).thenReturn(Optional.of(oldBook));
-        when(readingRepository.findByUserId(1L)).thenReturn(List.of(oldReading, unopenedBook));
+        when(readingRepository.findByUserId(1L))
+            .thenReturn(List.of(oldReading, firstPageOnlyBook, importedOnlyBook, unopenedBook));
         when(ragService.retrieveFromReadBooks(anyMap(), anyString(), anyInt()))
             .thenReturn(List.of(priorChunk));
 
@@ -90,6 +104,7 @@ class FamiliarContentRetrievalServiceTest {
         assertEquals(2, items.size());
         assertEquals(FamiliarContentRetrievalService.TYPE_USER_FAMILIAR_NOTE, items.get(0).type());
         assertEquals("个人笔记 ·《乡土中国》第 4 章", items.get(0).source());
+        assertEquals(FamiliarContentRetrievalService.SCOPE_CROSS_BOOK, items.get(0).metadata().get("scope"));
         assertEquals(FamiliarContentRetrievalService.TYPE_PRIOR_READ_BOOK, items.get(1).type());
         assertEquals("已读书籍 ·《乡土中国》第 2 章", items.get(1).source());
 
@@ -97,5 +112,19 @@ class FamiliarContentRetrievalServiceTest {
         ArgumentCaptor<Map<Long, Integer>> horizonCaptor = ArgumentCaptor.forClass(Map.class);
         verify(ragService).retrieveFromReadBooks(horizonCaptor.capture(), anyString(), anyInt());
         assertEquals(Map.of(10L, 4), horizonCaptor.getValue());
+    }
+
+    @Test
+    void capsInProgressChapterToPreviousCompletedChapterWhenOffsetIsZero() {
+        Reading landingAtStartOfChapter5 = new Reading();
+        landingAtStartOfChapter5.setBookId(15L);
+        landingAtStartOfChapter5.setChapterIndex(5);
+        landingAtStartOfChapter5.setOffset(0);
+        landingAtStartOfChapter5.setFunnelStage("ENGAGED");
+
+        assertEquals(4, FamiliarContentRetrievalService.resolveReadableChapterHorizon(landingAtStartOfChapter5));
+
+        landingAtStartOfChapter5.setFunnelStage("COMPLETED");
+        assertEquals(5, FamiliarContentRetrievalService.resolveReadableChapterHorizon(landingAtStartOfChapter5));
     }
 }

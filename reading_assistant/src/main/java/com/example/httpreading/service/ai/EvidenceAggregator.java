@@ -330,6 +330,9 @@ public class EvidenceAggregator {
             Object usage = item.metadata() == null ? null : item.metadata().get("usage");
             if (usage != null) {
                 builder.append(", usage=").append(usage);
+                if (!CitedSourceExtractor.isCitable(item) && "familiar_bridge".equals(usage)) {
+                    builder.append("（仅作辅助类比参考，不可作为关键来源）");
+                }
             }
             builder.append("\n")
                 .append(item.content()).append("\n\n");

@@ -27,7 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class FamiliarContentRetrievalService {
     public static final String TYPE_USER_FAMILIAR_NOTE = "user_familiar_note";
     public static final String TYPE_PRIOR_READ_BOOK = "prior_read_book";
+    public static final String SCOPE_CURRENT_BOOK = "current_book";
+    public static final String SCOPE_CROSS_BOOK = "cross_book";
     private static final int MAX_FAMILIAR_ITEMS = 2;
+    private static final double MIN_READ_PROGRESS_RATIO = 0.05d;
 
     private final ReadingAnnotationRepository annotationRepository;
     private final ReadingRepository readingRepository;
@@ -82,6 +85,7 @@ public class FamiliarContentRetrievalService {
                 continue;
             }
             String bookTitle = resolveBookTitle(note.getBookId(), titleCache);
+            boolean sameBook = currentBookId != null && currentBookId.equals(note.getBookId());
             String sourceLabel = "个人笔记 ·《" + bookTitle + "》第 " + note.getChapterIndex() + " 章";
             results.add(new EvidenceItem(
                 "familiar:note:" + note.getId(),
@@ -90,7 +94,10 @@ public class FamiliarContentRetrievalService {
                 combined,
                 45,
                 0.80d,
-                Map.of("usage", "familiar_bridge", "bookId", note.getBookId())));
+                Map.of(
+                    "usage", "familiar_bridge",
+                    "scope", sameBook ? SCOPE_CURRENT_BOOK : SCOPE_CROSS_BOOK,
+                    "bookId", note.getBookId())));
         }
 
         // Tier 2: Already-read chapters of OTHER books the user actually opened
@@ -133,12 +140,38 @@ public class FamiliarContentRetrievalService {
             if (r.getBookId() == null || r.getBookId().equals(currentBookId)) {
                 continue;
             }
-            if (r.getChapterIndex() == null || r.getChapterIndex() <= 0) {
+            Integer horizon = resolveReadableChapterHorizon(r);
+            if (horizon == null || horizon <= 0) {
                 continue;
             }
-            horizons.merge(r.getBookId(), r.getChapterIndex(), Math::max);
+            horizons.merge(r.getBookId(), horizon, Math::max);
         }
         return horizons;
+    }
+
+    static Integer resolveReadableChapterHorizon(Reading reading) {
+        if (reading == null || reading.getChapterIndex() == null || reading.getChapterIndex() <= 0) {
+            return null;
+        }
+        String stage = reading.getFunnelStage();
+        if (com.example.httpreading.service.ReadingFunnelEvaluator.STAGE_IMPORTED.equals(stage)) {
+            return null;
+        }
+        int chapterIndex = reading.getChapterIndex();
+        int offset = reading.getOffset() == null ? 0 : reading.getOffset();
+        Double maxRatio = reading.getMaxProgressRatio();
+        boolean hasMeaningfulProgress = chapterIndex > 1 || offset > 0
+            || (maxRatio != null && maxRatio >= MIN_READ_PROGRESS_RATIO);
+        if (!hasMeaningfulProgress) {
+            return null;
+        }
+        if (com.example.httpreading.service.ReadingFunnelEvaluator.STAGE_COMPLETED.equals(stage)) {
+            return chapterIndex;
+        }
+        if (chapterIndex > 1 && offset <= 0) {
+            return chapterIndex - 1;
+        }
+        return chapterIndex;
     }
 
     private String resolveBookTitle(Long bookId, Map<Long, String> cache) {

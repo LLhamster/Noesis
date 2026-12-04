@@ -29,10 +29,14 @@ public final class CitedSourceExtractor {
             return false;
         }
         String type = item.type();
-        return type.startsWith("rag")
-            || "current_page".equals(type)
-            || FamiliarContentRetrievalService.TYPE_USER_FAMILIAR_NOTE.equals(type)
-            || FamiliarContentRetrievalService.TYPE_PRIOR_READ_BOOK.equals(type);
+        if (type.startsWith("rag") || "current_page".equals(type)) {
+            return true;
+        }
+        if (FamiliarContentRetrievalService.TYPE_USER_FAMILIAR_NOTE.equals(type)) {
+            Object scope = item.metadata() == null ? null : item.metadata().get("scope");
+            return FamiliarContentRetrievalService.SCOPE_CURRENT_BOOK.equals(scope);
+        }
+        return false;
     }
 
     public static Map<String, String> buildRefMap(List<EvidenceItem> items) {
