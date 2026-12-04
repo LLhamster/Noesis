@@ -160,9 +160,12 @@ public class ReadingMcpToolService {
             return error("query 不能为空");
         }
 
+        boolean allowUnread = readBoolean(args, "allowUnreadChapters", false);
+        Integer maxChapterIndex = allowUnread ? null : readInteger(args, "maxChapterIndex");
         List<ChunkDoc> chunks = ragService.retrieve(
             readLong(args, "bookId"),
             readInteger(args, "chapterIndex"),
+            maxChapterIndex,
             query,
             positiveInt(args, "topK", DEFAULT_TOP_K));
         List<Map<String, Object>> data = (chunks == null ? List.<ChunkDoc>of() : chunks)

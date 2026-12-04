@@ -202,6 +202,34 @@ describe('Reading Assistant reader panel', () => {
     expect(screen.getByText('Chapter 2')).toBeTruthy();
   });
 
+  it('passes allowUnreadChapters when the Include unread toggle is checked', async () => {
+    vi.mocked(askReadingAssistant).mockResolvedValue({
+      answer: 'Whole-book answer.',
+      sources: ['Chapter 9'],
+      conversationTurnId: 2,
+    });
+    render(<ReadingAssistantChat bookKey='local-book' bookId={22} />);
+
+    fireEvent.click(screen.getByLabelText('Include unread'));
+    fireEvent.change(screen.getByLabelText('Ask about this book'), {
+      target: { value: '后文还会提到这个概念吗？' },
+    });
+    const ask = screen.getByRole<HTMLButtonElement>('button', { name: 'Ask Reading Assistant' });
+    await waitFor(() => expect(ask.disabled).toBe(false));
+    fireEvent.click(ask);
+
+    await waitFor(() =>
+      expect(askReadingAssistant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          bookId: 22,
+          question: '后文还会提到这个概念吗？',
+          allowUnreadChapters: true,
+        }),
+        expect.any(Object),
+      ),
+    );
+  });
+
   it('uses the toolbar passage and its original chapter after the selection disappears', async () => {
     try {
       useNotebookStore.getState().openNotebookForQuestion({

@@ -41,6 +41,9 @@ public class RagService {
     @Value("${spring.elasticsearch.uris:http://localhost:9200}")
     private String elasticsearchUrl;
 
+    @Value("${rag.min-score:1.35}")
+    private double minScore = 1.35d;
+
     public RagService(EmbeddingService embeddingService,
                       ChunkRepository chunkRepository,
                       ModelClient modelClient,
@@ -72,6 +75,11 @@ public class RagService {
     }
 
     public List<ChunkDoc> retrieve(Long bookId, Integer chapterIndex, String question, int topK) {
+        return retrieve(bookId, chapterIndex, null, question, topK);
+    }
+
+    public List<ChunkDoc> retrieve(
+            Long bookId, Integer chapterIndex, Integer maxChapterIndex, String question, int topK) {
         if (question == null || question.isBlank()) {
             return List.of();
         }
@@ -84,26 +92,13 @@ public class RagService {
             log.warn("问题向量化失败，question={}", question);
             return List.of();
         }
-        return knnSearch(questionVector, topK <= 0 ? 3 : topK, bookId, chapterIndex);
+        return knnSearch(questionVector, topK <= 0 ? 3 : topK, bookId, chapterIndex, maxChapterIndex);
     }
 
-    private List<ChunkDoc> knnSearch(List<Float> queryVector, int topK, Long bookId, Integer chapterIndex) {
+    private List<ChunkDoc> knnSearch(
+            List<Float> queryVector, int topK, Long bookId, Integer chapterIndex, Integer maxChapterIndex) {
         try {
-            JSONObject script = new JSONObject();
-            script.put("source", "cosineSimilarity(params.queryVector, 'vector') + 1.0");
-            JSONArray queryVecArray = new JSONArray();
-            for (Float value : queryVector) {
-                queryVecArray.put(value);
-            }
-            script.put("params", new JSONObject().put("queryVector", queryVecArray));
-
-            JSONObject scriptScore = new JSONObject();
-            scriptScore.put("query", buildFilterQuery(bookId, chapterIndex));
-            scriptScore.put("script", script);
-
-            JSONObject body = new JSONObject();
-            body.put("size", topK);
-            body.put("query", new JSONObject().put("script_score", scriptScore));
+            JSONObject body = buildKnnSearchBody(queryVector, topK, bookId, chapterIndex, maxChapterIndex, minScore);
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
@@ -130,13 +125,44 @@ public class RagService {
         }
     }
 
-    private JSONObject buildFilterQuery(Long bookId, Integer chapterIndex) {
+    static JSONObject buildKnnSearchBody(
+            List<Float> queryVector,
+            int topK,
+            Long bookId,
+            Integer chapterIndex,
+            Integer maxChapterIndex,
+            double minScore) {
+        JSONObject script = new JSONObject();
+        script.put("source", "cosineSimilarity(params.queryVector, 'vector') + 1.0");
+        JSONArray queryVecArray = new JSONArray();
+        for (Float value : queryVector) {
+            queryVecArray.put(value);
+        }
+        script.put("params", new JSONObject().put("queryVector", queryVecArray));
+
+        JSONObject scriptScore = new JSONObject();
+        scriptScore.put("query", buildFilterQuery(bookId, chapterIndex, maxChapterIndex));
+        scriptScore.put("script", script);
+
+        JSONObject body = new JSONObject();
+        body.put("size", topK);
+        if (minScore > 0.0d) {
+            body.put("min_score", minScore);
+        }
+        body.put("query", new JSONObject().put("script_score", scriptScore));
+        return body;
+    }
+
+    static JSONObject buildFilterQuery(Long bookId, Integer chapterIndex, Integer maxChapterIndex) {
         JSONArray filter = new JSONArray();
         if (bookId != null) {
             filter.put(new JSONObject().put("term", new JSONObject().put("bookId", bookId)));
         }
         if (chapterIndex != null) {
             filter.put(new JSONObject().put("term", new JSONObject().put("chapterIndex", chapterIndex)));
+        } else if (maxChapterIndex != null && maxChapterIndex > 0) {
+            filter.put(new JSONObject().put("range",
+                new JSONObject().put("chapterIndex", new JSONObject().put("lte", maxChapterIndex))));
         }
         if (filter.isEmpty()) {
             return new JSONObject().put("match_all", new JSONObject());

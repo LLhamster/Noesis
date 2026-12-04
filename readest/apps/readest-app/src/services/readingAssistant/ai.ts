@@ -136,6 +136,7 @@ export const askReadingAssistant = async (
     bookFingerprint?: string;
     conversationId?: string;
     mode?: ReadingAnswerMode;
+    allowUnreadChapters?: boolean;
   },
   stream?: ReadingChatStream,
 ): Promise<ReadingAssistantAnswer> => {

@@ -32,6 +32,7 @@ public class AiChatRequest {
     private Integer topK;
     private Boolean enableMemory;
     private Boolean enableRag;
+    private Boolean allowUnreadChapters;
     private Boolean enableExternalMcp;
     private List<ExternalMcpCall> externalMcpCalls;
     private String chapterTitle;
@@ -116,6 +117,18 @@ public class AiChatRequest {
 
     public void setEnableRag(Boolean enableRag) {
         this.enableRag = enableRag;
+    }
+
+    public Boolean getAllowUnreadChapters() {
+        return allowUnreadChapters;
+    }
+
+    public void setAllowUnreadChapters(Boolean allowUnreadChapters) {
+        this.allowUnreadChapters = allowUnreadChapters;
+    }
+
+    public boolean isAllowUnreadChapters() {
+        return Boolean.TRUE.equals(allowUnreadChapters);
     }
 
     public Boolean getEnableExternalMcp() {

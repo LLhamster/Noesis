@@ -343,7 +343,9 @@ public class ExternalMcpAgentService {
             "context_build",
             "profile_list_categories",
             "profile_get_category_detail",
-            "profile_search_relevant").contains(toolName);
+            "profile_search_relevant",
+            "rag_retrieve",
+            "rag_answer").contains(toolName);
         if (!userScoped) {
             return;
         }
@@ -354,6 +356,12 @@ public class ExternalMcpAgentService {
         arguments.put("userId", request.resolvedUserId());
         if (Set.of("memory_search", "context_get_recent_dialogue", "context_build").contains(toolName)) {
             arguments.put("sessionId", request.resolvedSessionId());
+        }
+        if (Set.of("rag_retrieve", "rag_answer").contains(toolName)) {
+            arguments.put("allowUnreadChapters", request.isAllowUnreadChapters());
+            if (!request.isAllowUnreadChapters() && request.getChapterIndex() != null) {
+                arguments.putIfAbsent("maxChapterIndex", request.getChapterIndex());
+            }
         }
         call.setArguments(arguments);
     }
@@ -535,6 +543,7 @@ public class ExternalMcpAgentService {
         copy.setTopK(source.getTopK());
         copy.setEnableMemory(source.getEnableMemory());
         copy.setEnableRag(source.getEnableRag());
+        copy.setAllowUnreadChapters(source.getAllowUnreadChapters());
         copy.setEnableExternalMcp(source.getEnableExternalMcp());
         copy.setExternalMcpCalls(source.getExternalMcpCalls());
         copy.setChapterTitle(source.getChapterTitle());

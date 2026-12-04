@@ -83,6 +83,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   };
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState(getReadingAnswerMode);
+  const [allowUnreadChapters, setAllowUnreadChapters] = useState(false);
   const [selectedText, setSelectedText] = useState(() => getReadingAssistantSelection(bookKey));
   const [savingTurnId, setSavingTurnId] = useState<number | null>(null);
   const [savedTurnIds, setSavedTurnIds] = useState<number[]>([]);
@@ -371,6 +372,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
           selectedText: passage || undefined,
           quoteCfi,
           bookFingerprint,
+          ...(allowUnreadChapters ? { allowUnreadChapters: true } : {}),
         },
         {
           id: requestId,
@@ -668,42 +670,54 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
             onChange={(event) => setQuestion(event.target.value)}
             placeholder={_('Ask about this book')}
           />
-          <div className='mt-1 flex items-center justify-end gap-2'>
-            <select
-              aria-label={_('Answer mode')}
-              className='select select-sm h-9 w-auto max-w-32 border-0 bg-transparent focus:outline-none'
-              value={mode}
-              onChange={(event) => {
-                const next = event.target.value === 'quick' ? 'quick' : 'deep';
-                setMode(next);
-                saveReadingAnswerMode(next);
-              }}
-            >
-              <option value='deep'>{_('Deep')}</option>
-              <option value='quick'>{_('Quick')}</option>
-            </select>
-            {currentGeneration ? (
-              <button
-                type='button'
-                aria-label={_('Stop generating')}
-                title={_('Stop generating')}
-                className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
-                disabled={stopping || currentGeneration.stage === 'connecting'}
-                onClick={() => void stopGeneration(currentGeneration.requestId)}
+          <div className='mt-1 flex items-center justify-between gap-2'>
+            <label className='text-base-content/70 flex cursor-pointer items-center gap-1.5 ps-1 text-xs select-none'>
+              <input
+                type='checkbox'
+                aria-label={_('Include unread')}
+                className='checkbox checkbox-xs eink-bordered'
+                checked={allowUnreadChapters}
+                onChange={(event) => setAllowUnreadChapters(event.target.checked)}
+              />
+              <span>{_('Include unread')}</span>
+            </label>
+            <div className='flex items-center gap-2'>
+              <select
+                aria-label={_('Answer mode')}
+                className='select select-sm h-9 w-auto max-w-32 border-0 bg-transparent focus:outline-none'
+                value={mode}
+                onChange={(event) => {
+                  const next = event.target.value === 'quick' ? 'quick' : 'deep';
+                  setMode(next);
+                  saveReadingAnswerMode(next);
+                }}
               >
-                <SquareIcon className='size-4' fill='currentColor' aria-hidden='true' />
-              </button>
-            ) : (
-              <button
-                type='submit'
-                aria-label={_('Ask Reading Assistant')}
-                title={_('Ask Reading Assistant')}
-                className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
-                disabled={busy || loadingHistory || !conversationId || !question.trim()}
-              >
-                <ArrowUpIcon className='size-4' aria-hidden='true' />
-              </button>
-            )}
+                <option value='deep'>{_('Deep')}</option>
+                <option value='quick'>{_('Quick')}</option>
+              </select>
+              {currentGeneration ? (
+                <button
+                  type='button'
+                  aria-label={_('Stop generating')}
+                  title={_('Stop generating')}
+                  className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
+                  disabled={stopping || currentGeneration.stage === 'connecting'}
+                  onClick={() => void stopGeneration(currentGeneration.requestId)}
+                >
+                  <SquareIcon className='size-4' fill='currentColor' aria-hidden='true' />
+                </button>
+              ) : (
+                <button
+                  type='submit'
+                  aria-label={_('Ask Reading Assistant')}
+                  title={_('Ask Reading Assistant')}
+                  className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
+                  disabled={busy || loadingHistory || !conversationId || !question.trim()}
+                >
+                  <ArrowUpIcon className='size-4' aria-hidden='true' />
+                </button>
+              )}
+            </div>
           </div>
         </form>
         {error && (
