@@ -1,6 +1,6 @@
 {
   "releases": {
-    "0.5.5": {
+    "0.5.6": {
       "date": "2026-12-12",
       "notes": [
         "统一账号登录：将 Readest 主登录直接替换为 Reading Assistant 账号密码登录与注册，移除「集成 → 内容来源 → Reading Assistant」入口与旧版套餐/配额残留",
