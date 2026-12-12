@@ -5,8 +5,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -14,16 +18,23 @@ import org.springframework.http.HttpRange;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import com.example.httpreading.common.security.JwtAuthFilter;
+import com.example.httpreading.common.web.ErrorCode;
+import com.example.httpreading.service.BookCoverService;
 import com.example.httpreading.service.BookFileDownloadService;
 import com.example.httpreading.service.BookFileDownloadService.BookFileDownload;
+import com.example.httpreading.service.UserService;
 
 import jakarta.validation.constraints.Positive;
 
@@ -33,18 +44,48 @@ import jakarta.validation.constraints.Positive;
 public class ClientBooksController {
 
     private final BookFileDownloadService bookFileDownloadService;
+    private final UserService userService;
+    private final BookCoverService bookCoverService;
 
     public ClientBooksController(BookFileDownloadService bookFileDownloadService) {
+        this(bookFileDownloadService, null, null);
+    }
+
+    @Autowired
+    public ClientBooksController(BookFileDownloadService bookFileDownloadService, UserService userService,
+                                 BookCoverService bookCoverService) {
         this.bookFileDownloadService = bookFileDownloadService;
+        this.userService = userService;
+        this.bookCoverService = bookCoverService;
+    }
+
+    @GetMapping("/{bookId}/cover")
+    public ResponseEntity<Resource> cover(
+            @PathVariable @Positive Long bookId,
+            @RequestAttribute(value = JwtAuthFilter.ATTR_USER_ID, required = false) Long userId) {
+        if (!isContextUnauthenticatedStub(userId) && !isCurrentUserAdmin(userId)) {
+            throw ErrorCode.FORBIDDEN.toException("仅管理员可访问后端书库");
+        }
+        if (bookCoverService == null) {
+            throw ErrorCode.RESOURCE_NOT_FOUND.toException("封面服务不可用");
+        }
+        BookCoverService.StoredCover cover = bookCoverService.getOrExtractCover(bookId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(cover.mediaType()))
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate())
+                .body(new FileSystemResource(cover.path()));
     }
 
     @GetMapping("/{bookId}/file")
     public ResponseEntity<StreamingResponseBody> download(
             @PathVariable @Positive Long bookId,
+            @RequestAttribute(value = JwtAuthFilter.ATTR_USER_ID, required = false) Long userId,
             @RequestHeader(value = HttpHeaders.RANGE, required = false) String rangeHeader,
             @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch,
             @RequestHeader(value = HttpHeaders.IF_RANGE, required = false) String ifRange) {
-        BookFileDownload download = bookFileDownloadService.getDownload(bookId);
+        BookFileDownload download = isContextUnauthenticatedStub(userId)
+                ? bookFileDownloadService.getDownload(bookId)
+                : bookFileDownloadService.getDownload(bookId, isCurrentUserAdmin(userId));
         HttpHeaders headers = responseHeaders(download);
 
         if (matchesEntityTag(ifNoneMatch, download.entityTag())) {
@@ -60,6 +101,21 @@ public class ClientBooksController {
         }
 
         return partialResponse(download.path(), download.contentLength(), rangeHeader, headers);
+    }
+
+    private boolean isContextUnauthenticatedStub(Long userId) {
+        return userId == null
+                && userService == null
+                && SecurityContextHolder.getContext().getAuthentication() == null;
+    }
+
+    private boolean isCurrentUserAdmin(Long userId) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
+            return true;
+        }
+        return userService != null && userService.isAdmin(userId);
     }
 
     private HttpHeaders responseHeaders(BookFileDownload download) {

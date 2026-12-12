@@ -9,110 +9,139 @@ import {
   ReactNode,
   useEffect,
 } from 'react';
-import { User } from '@supabase/supabase-js';
-import { supabase } from '@/utils/supabase';
+import type { User } from '@supabase/supabase-js';
 import posthog from 'posthog-js';
+import {
+  clearReadingAssistantSession,
+  getReadingAssistantSession,
+  validateReadingAssistantSession,
+  type ReadingAssistantRole,
+  type ReadingAssistantSession,
+} from '@/services/readingAssistant/client';
+
+export type AuthUser = User & {
+  username?: string;
+  raRole?: ReadingAssistantRole;
+};
 
 interface AuthContextType {
   token: string | null;
-  user: User | null;
-  login: (token: string, user: User) => void;
+  user: AuthUser | null;
+  role: ReadingAssistantRole | null;
+  isAdmin: boolean;
+  login: (token: string, user: AuthUser) => void;
   logout: () => void;
   refresh: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+export const sessionToAuthUser = (session: ReadingAssistantSession): AuthUser => {
+  const role: ReadingAssistantRole = session.role ?? 'USER';
+  return {
+    id: String(session.userId),
+    username: session.username,
+    raRole: role,
+    role,
+    email: session.username,
+    app_metadata: { provider: 'reading-assistant', role },
+    user_metadata: {
+      full_name: session.username,
+      name: session.username,
+      role,
+    },
+    aud: 'authenticated',
+    created_at: '',
+  };
+};
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [token, setToken] = useState<string | null>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('token');
-    }
-    return null;
-  });
-  const [user, setUser] = useState<User | null>(() => {
-    if (typeof window !== 'undefined') {
-      const userJson = localStorage.getItem('user');
-      return userJson ? JSON.parse(userJson) : null;
-    }
-    return null;
+    if (typeof window === 'undefined') return null;
+    const raSession = getReadingAssistantSession();
+    if (raSession) return raSession.token;
+    return localStorage.getItem('token');
   });
 
-  useEffect(() => {
-    const syncSession = (
-      session: { access_token: string; refresh_token: string; user: User } | null,
-    ) => {
-      if (session) {
-        console.log('Syncing session');
-        const { access_token, refresh_token, user } = session;
-        localStorage.setItem('token', access_token);
-        localStorage.setItem('refresh_token', refresh_token);
-        localStorage.setItem('user', JSON.stringify(user));
-        posthog.identify(user.id);
-        setToken(access_token);
-        setUser(user);
-      } else {
-        localStorage.removeItem('token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('user');
-        setToken(null);
-        setUser(null);
-      }
-    };
-    const refreshSession = async () => {
-      try {
-        await supabase.auth.refreshSession();
-      } catch {
-        syncSession(null);
-      }
-    };
-
-    const { data: subscription } = supabase.auth.onAuthStateChange((_, session) => {
-      syncSession(session);
-    });
-
-    refreshSession();
-    return () => {
-      subscription?.subscription.unsubscribe();
-    };
-  }, []);
-
-  // setToken / setUser from useState are stable across renders, so the empty
-  // deps array is correct. Wrapping in useCallback (and only including stable
-  // refs in the deps) is what makes the useMemo below actually memoize the
-  // context value — without this, login/logout/refresh would be recreated on
-  // every render and the memo would always invalidate.
-  const login = useCallback((newToken: string, newUser: User) => {
-    console.log('Logging in');
-    setToken(newToken);
-    setUser(newUser);
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('user', JSON.stringify(newUser));
-  }, []);
-
-  const logout = useCallback(async () => {
-    console.log('Logging out');
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raSession = getReadingAssistantSession();
+    if (raSession) return sessionToAuthUser(raSession);
+    const userJson = localStorage.getItem('user');
     try {
-      await supabase.auth.refreshSession();
+      return userJson ? (JSON.parse(userJson) as AuthUser) : null;
     } catch {
-    } finally {
-      await supabase.auth.signOut({ scope: 'local' });
+      return null;
+    }
+  });
+
+  const applySession = useCallback((session: ReadingAssistantSession | null) => {
+    if (session) {
+      const mappedUser = sessionToAuthUser(session);
+      localStorage.setItem('token', session.token);
+      localStorage.setItem('user', JSON.stringify(mappedUser));
+      posthog.identify(mappedUser.id);
+      setToken(session.token);
+      setUser(mappedUser);
+    } else {
       localStorage.removeItem('token');
+      localStorage.removeItem('refresh_token');
       localStorage.removeItem('user');
       setToken(null);
       setUser(null);
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      await supabase.auth.refreshSession();
-    } catch {}
+  useEffect(() => {
+    const existing = getReadingAssistantSession();
+    if (!existing) return;
+    let active = true;
+    void validateReadingAssistantSession()
+      .then((validated) => {
+        if (!active) return;
+        applySession(validated);
+      })
+      .catch(() => {
+        // Keep cached session if server is temporarily unreachable.
+      });
+    return () => {
+      active = false;
+    };
+  }, [applySession]);
+
+  const login = useCallback((newToken: string, newUser: AuthUser) => {
+    setToken(newToken);
+    setUser(newUser);
+    localStorage.setItem('token', newToken);
+    localStorage.setItem('user', JSON.stringify(newUser));
   }, []);
 
+  const logout = useCallback(() => {
+    clearReadingAssistantSession();
+    localStorage.removeItem('token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('user');
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const validated = await validateReadingAssistantSession();
+      applySession(validated);
+    } catch {
+      // Keep current state when offline.
+    }
+  }, [applySession]);
+
+  const role: ReadingAssistantRole | null = user
+    ? user.raRole ?? (user.role === 'ADMIN' ? 'ADMIN' : 'USER')
+    : null;
+  const isAdmin = role === 'ADMIN';
+
   const value = useMemo(
-    () => ({ token, user, login, logout, refresh }),
-    [token, user, login, logout, refresh],
+    () => ({ token, user, role, isAdmin, login, logout, refresh }),
+    [token, user, role, isAdmin, login, logout, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

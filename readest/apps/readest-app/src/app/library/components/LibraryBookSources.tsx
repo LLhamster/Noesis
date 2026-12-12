@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdOutlineCloud, MdOutlineLibraryBooks, MdRefresh } from 'react-icons/md';
+import { useAuth } from '@/context/AuthContext';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import type { BookStorageTarget } from '@/services/readingAssistant/library';
 import type { Book } from '@/types/book';
 import { useSettingsStore } from '@/store/settingsStore';
@@ -50,7 +52,9 @@ export default function LibraryBookSources({
 }) {
   const _ = useTranslation();
   const router = useAppRouter();
+  const { isAdmin } = useAuth();
   const account = useSettingsStore((state) => state.settings.googleDrive?.accountLabel);
+  const hasCloudAccess = isAdmin ? !!getReadingAssistantSession() : !!account;
   const library = useLibraryStore((state) => state.library);
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [books, setBooks] = useState<CloudShelfBook[]>(() => getCachedCloudBookshelf() ?? []);
@@ -61,7 +65,18 @@ export default function LibraryBookSources({
   const [filter, setFilter] = useState<CloudFilter>('all');
   const [sort, setSort] = useState<CloudSort>('recent');
   const [visibleCount, setVisibleCount] = useState(VISIBLE_BATCH);
+  const openAbortRef = useRef<AbortController | null>(null);
   const readingHashes = useMemo(() => collectReadingHashes(books, library), [books, library]);
+
+  const cancelOpening = useCallback(() => {
+    if (openAbortRef.current) {
+      openAbortRef.current.abort();
+      openAbortRef.current = null;
+    }
+    setOpening('');
+  }, []);
+
+  useEffect(() => () => openAbortRef.current?.abort(), []);
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -75,8 +90,8 @@ export default function LibraryBookSources({
   useEffect(() => {
     let active = true;
     setMessage('');
-    if (source !== 'gdrive' || !account || !online) {
-      if (!account || !online) setBooks([]);
+    if (source !== 'gdrive' || !hasCloudAccess || !online) {
+      if (!hasCloudAccess || !online) setBooks([]);
       setLoading(false);
       return;
     }
@@ -103,9 +118,9 @@ export default function LibraryBookSources({
     return () => {
       active = false;
     };
-  }, [source, account, online]);
+  }, [source, hasCloudAccess, online]);
   const refresh = useCallback(async () => {
-    if (source !== 'gdrive' || !account || !online || loading) return;
+    if (source !== 'gdrive' || !hasCloudAccess || !online || loading) return;
     setLoading(true);
     setMessage('');
     try {
@@ -115,7 +130,7 @@ export default function LibraryBookSources({
     } finally {
       setLoading(false);
     }
-  }, [source, account, online, loading]);
+  }, [source, hasCloudAccess, online, loading]);
   const completed = useCallback(async () => {
     if (source === 'gdrive') {
       setBooks(await loadCloudBookshelf(true, setBooks));
@@ -123,15 +138,24 @@ export default function LibraryBookSources({
   }, [source]);
   const open = async (book: CloudShelfBook) => {
     if (opening) return;
+    const controller = new AbortController();
+    openAbortRef.current = controller;
     setOpening(book.path);
     setMessage('');
     try {
-      const readingBook = await openCloudBookOnline(book);
+      const readingBook = await openCloudBookOnline(book, controller.signal);
+      if (controller.signal.aborted) return;
       navigateToReader(router, [readingBook.hash]);
     } catch (error) {
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+        return;
+      }
       setMessage(error instanceof Error ? error.message : 'Could not load the cloud bookshelf.');
     } finally {
-      setOpening('');
+      if (openAbortRef.current === controller) {
+        openAbortRef.current = null;
+        setOpening('');
+      }
     }
   };
   const filteredBooks = useMemo(() => {
@@ -156,7 +180,16 @@ export default function LibraryBookSources({
           {_(source === 'local' ? 'Local bookshelf' : 'Cloud bookshelf')}
         </h1>
         <div className='flex items-center gap-1'>
-          {source === 'gdrive' && account && online && (
+          {opening && (
+            <button
+              type='button'
+              onClick={cancelOpening}
+              className='btn btn-ghost btn-sm eink-bordered text-xs'
+            >
+              {_('Cancel loading')}
+            </button>
+          )}
+          {source === 'gdrive' && hasCloudAccess && online && (
             <button
               type='button'
               aria-label={_('Refresh cloud bookshelf')}
@@ -171,17 +204,19 @@ export default function LibraryBookSources({
               />
             </button>
           )}
-          <ReadingAssistantBookSync
-            key={source}
-            target={source}
-            iconOnly
-            label={
-              source === 'local' ? 'Sync local books to backend' : 'Sync cloud books to backend'
-            }
-            busy={syncing || !!opening}
-            onBusyChange={setSyncing}
-            onComplete={completed}
-          />
+          {isAdmin && (
+            <ReadingAssistantBookSync
+              key={source}
+              target={source}
+              iconOnly
+              label={
+                source === 'local' ? 'Sync local books to backend' : 'Sync cloud books to backend'
+              }
+              busy={syncing || !!opening}
+              onBusyChange={setSyncing}
+              onComplete={completed}
+            />
+          )}
         </div>
       </section>
       {message && (
@@ -194,7 +229,7 @@ export default function LibraryBookSources({
           aria-label={_('Cloud bookshelf')}
           className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-6'
         >
-          {!account || !online ? (
+          {!hasCloudAccess || !online ? (
             <p className='text-base-content/60 p-2 text-sm'>
               {_('Connect to Google Drive to read cloud books.')}
             </p>
@@ -311,8 +346,11 @@ export default function LibraryBookSources({
               title={_(label)}
               aria-label={_(label)}
               aria-pressed={source === value}
-              disabled={syncing || !!opening}
-              onClick={() => onSourceChange(value)}
+              disabled={syncing}
+              onClick={() => {
+                cancelOpening();
+                onSourceChange(value);
+              }}
               className={`flex h-11 w-16 items-center justify-center rounded-full transition-colors ${source === value ? 'bg-base-content text-base-100' : 'hover:bg-base-300'}`}
             >
               <Icon className='h-6 w-6' aria-hidden='true' />

@@ -10,6 +10,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import com.example.httpreading.domain.user.User;
+import com.example.httpreading.domain.user.UserRole;
 
 @Service
 public class UserService {
@@ -38,7 +39,21 @@ public class UserService {
         // BCrypt hash
         user.setPasswordHash(passwordEncoder.encode(password));
         user.setUsername(username);
+        user.setRole(UserRole.USER);
         return userRepository.save(user);
+    }
+
+    public UserRole getRole(Long userId) {
+        if (userId == null) {
+            return UserRole.USER;
+        }
+        return findById(userId)
+                .map(User::getRole)
+                .orElse(UserRole.USER);
+    }
+
+    public boolean isAdmin(Long userId) {
+        return getRole(userId) == UserRole.ADMIN;
     }
 
     /**

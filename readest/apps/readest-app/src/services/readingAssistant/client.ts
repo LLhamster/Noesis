@@ -3,13 +3,27 @@ import { isTauriAppPlatform } from '@/services/environment';
 
 const SESSION_KEY = 'readest-reading-assistant-session';
 
+export type ReadingAssistantRole = 'ADMIN' | 'USER';
+
 export interface ReadingAssistantSession {
   serverUrl: string;
   token: string;
   userId: number;
   username: string;
+  role?: ReadingAssistantRole;
   expiresAt: string;
 }
+
+export const parseReadingAssistantRole = (value: unknown): ReadingAssistantRole =>
+  typeof value === 'string' && value.trim().toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER';
+
+export const getDefaultReadingAssistantServerUrl = (): string => {
+  const existing = getReadingAssistantSession()?.serverUrl;
+  if (existing) return existing;
+  const envUrl = process.env['NEXT_PUBLIC_READING_ASSISTANT_URL']?.trim();
+  if (envUrl) return envUrl.replace(/\/+$/, '');
+  return 'http://localhost:8080';
+};
 
 interface ApiEnvelope {
   code: number;
@@ -142,6 +156,7 @@ export const loginReadingAssistant = async (
     token: data['token'],
     userId: data['id'],
     username: data['username'],
+    role: parseReadingAssistantRole(data['role']),
     expiresAt: data['expiresAt'],
   };
   saveSession(session);
@@ -181,7 +196,12 @@ export const validateReadingAssistantSession =
     if (!isRecord(data) || typeof data['id'] !== 'number' || typeof data['username'] !== 'string') {
       throw new ReadingAssistantError('The server returned an invalid session');
     }
-    const refreshed = { ...session, userId: data['id'], username: data['username'] };
+    const refreshed: ReadingAssistantSession = {
+      ...session,
+      userId: data['id'],
+      username: data['username'],
+      role: parseReadingAssistantRole(data['role'] ?? session.role),
+    };
     saveSession(refreshed);
     return refreshed;
   };

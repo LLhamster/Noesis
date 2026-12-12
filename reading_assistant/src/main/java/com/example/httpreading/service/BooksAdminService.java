@@ -14,10 +14,14 @@ import com.example.httpreading.repository.BooksRepository;
 import com.example.httpreading.repository.ChaptersRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class BooksAdminService {
@@ -37,6 +42,8 @@ public class BooksAdminService {
     private final DocumentStorageService documentStorageService;
     private final DocumentParseService documentParseService;
     private final BookDeletionService bookDeletionService;
+    private final GoogleDriveClient googleDriveClient;
+    private final BookCoverService bookCoverService;
 
     public BooksAdminService(BooksRepository booksRepository,
                              ChaptersRepository chaptersRepository,
@@ -44,12 +51,27 @@ public class BooksAdminService {
                              DocumentStorageService documentStorageService,
                              DocumentParseService documentParseService,
                              BookDeletionService bookDeletionService) {
+        this(booksRepository, chaptersRepository, bookIndexProducer,
+             documentStorageService, documentParseService, bookDeletionService, null, null);
+    }
+
+    @Autowired
+    public BooksAdminService(BooksRepository booksRepository,
+                             ChaptersRepository chaptersRepository,
+                             BookIndexProducer bookIndexProducer,
+                             DocumentStorageService documentStorageService,
+                             DocumentParseService documentParseService,
+                             BookDeletionService bookDeletionService,
+                             GoogleDriveClient googleDriveClient,
+                             BookCoverService bookCoverService) {
         this.booksRepository = booksRepository;
         this.chaptersRepository = chaptersRepository;
         this.bookIndexProducer = bookIndexProducer;
         this.documentStorageService = documentStorageService;
         this.documentParseService = documentParseService;
         this.bookDeletionService = bookDeletionService;
+        this.googleDriveClient = googleDriveClient;
+        this.bookCoverService = bookCoverService;
     }
 
     /** 新增书籍（写入 MySQL，然后发 MQ 消息异步同步 ES） */
@@ -117,15 +139,17 @@ public class BooksAdminService {
                 saved.setAuthor(parsedBook.author());
             }
 
-            documentStorageService.replaceBookAssets(saved.getId(), parsedBook.assets());
             List<Chapters> chaptersToSave = replaceChapters(saved.getId(), parsedBook.chapters(), now);
 
             saved.setParseStatus("SUCCESS");
             saved.setParseError(null);
             saved.setUpdatedAt(LocalDateTime.now());
             saved = booksRepository.save(saved);
+            if (bookCoverService != null) {
+                bookCoverService.extractAndPersist(saved);
+            }
 
-            bookIndexProducer.sendIndexMessage(saved.getId());
+            bookIndexProducer.sendRagIndexMessage(saved.getId());
             log.info("书籍文件导入完成 - bookId:{}, title:{}, chapters:{}",
                 saved.getId(), saved.getTitle(), chaptersToSave.size());
             return BookImportResponse.imported(saved);
@@ -135,6 +159,54 @@ public class BooksAdminService {
             saved.setUpdatedAt(LocalDateTime.now());
             booksRepository.save(saved);
             throw e;
+        }
+    }
+
+    private void scheduleCloudDriveMirror(Books book) {
+        if (googleDriveClient == null || !googleDriveClient.isConfigured()) {
+            return;
+        }
+        if (book.getCloudDrivePath() != null && !book.getCloudDrivePath().isBlank()) {
+            return;
+        }
+        Long bookId = book.getId();
+        String sourceRelativePath = book.getSourceFilePath();
+        String hashPrefix = (book.getSourceHash() != null && book.getSourceHash().length() >= 32)
+                ? book.getSourceHash().substring(0, 32).toLowerCase(Locale.ROOT)
+                : String.format("%032x", bookId);
+        String filename = (book.getSourceOriginalName() != null && !book.getSourceOriginalName().isBlank())
+                ? book.getSourceOriginalName().replaceAll("[\\\\/\\p{Cntrl}]", "_")
+                : "book-" + bookId + "." + (book.getSourceFormat() != null ? book.getSourceFormat() : "epub");
+        String targetDrivePath = "/Readest/books/" + hashPrefix + "/" + filename;
+
+        Runnable uploadTask = () -> CompletableFuture.runAsync(() -> {
+            try {
+                Path localFile = documentStorageService.resolveRelativePath(sourceRelativePath);
+                String mimeType = "pdf".equalsIgnoreCase(book.getSourceFormat())
+                        ? "application/pdf"
+                        : "application/epub+zip";
+                String uploadedPath = googleDriveClient.uploadFile(targetDrivePath, localFile, mimeType);
+                booksRepository.findById(bookId).ifPresent(entity -> {
+                    entity.setCloudDrivePath(uploadedPath);
+                    entity.setUpdatedAt(LocalDateTime.now());
+                    booksRepository.save(entity);
+                });
+                log.info("书籍已异步同步至 Google Drive - bookId:{}, drivePath:{}", bookId, uploadedPath);
+            } catch (Exception e) {
+                log.warn("异步同步书籍到 Google Drive 失败（本地已保留） - bookId:{}, error:{}", bookId, e.getMessage());
+            }
+        });
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    uploadTask.run();
+                }
+            });
+        } else {
+            uploadTask.run();
         }
     }
 
@@ -266,7 +338,6 @@ public class BooksAdminService {
                 book.getTitle(),
                 book.getAuthor(),
                 book.getId());
-            documentStorageService.replaceBookAssets(book.getId(), parsedBook.assets());
             List<Chapters> chapters = replaceChapters(book.getId(), parsedBook.chapters(), now);
             book.setParseStatus("SUCCESS");
             book.setParseError(null);
@@ -300,10 +371,6 @@ public class BooksAdminService {
                 bookId,
                 chapterIndex,
                 parsedChapter.content());
-            String renderContentPath = documentStorageService.writeChapterHtml(
-                bookId,
-                chapterIndex,
-                parsedChapter.contentHtml());
 
             Chapters chapter = new Chapters();
             chapter.setBookId(bookId);
@@ -314,7 +381,7 @@ public class BooksAdminService {
             chapter.setHierarchyLevel(parsedChapter.hierarchyLevel());
             chapter.setContent(null);
             chapter.setContentFilePath(contentPath);
-            chapter.setRenderContentFilePath(renderContentPath);
+            chapter.setRenderContentFilePath(null);
             chapter.setCreatedAt(now);
             chapter.setUpdatedAt(now);
             chaptersToSave.add(chapter);

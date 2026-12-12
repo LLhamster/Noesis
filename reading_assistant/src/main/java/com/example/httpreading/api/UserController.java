@@ -40,8 +40,11 @@ public class UserController {
     public CommonResponse<Map<String, Object>> regisiter(@Valid @RequestBody AuthRequest data){
         log.info("用户注册尝试 - username:{}", data.getUsername());
         User user = userService.regisiter(data.getUsername(), data.getPassword());
-        log.info("用户注册成功 - userId:{}, username:{}", user.getId(), user.getUsername());
-        return CommonResponse.success(Map.of("id", user.getId(), "username", user.getUsername()));
+        log.info("用户注册成功 - userId:{}, username:{}, role:{}", user.getId(), user.getUsername(), user.getRole());
+        return CommonResponse.success(Map.of(
+                "id", user.getId(),
+                "username", user.getUsername(),
+                "role", user.getRole().name()));
     }
 
     @PostMapping("/login")
@@ -53,14 +56,15 @@ public class UserController {
                     return new IllegalArgumentException("用户名或密码错误");
                 });
 
-        JwtService.IssuedToken issuedToken = jwtService.issueToken(user.getId(), user.getUsername());
-        log.info("用户登录成功 - userId:{}, username:{}", user.getId(), user.getUsername());
+        JwtService.IssuedToken issuedToken = jwtService.issueToken(user.getId(), user.getUsername(), user.getRole());
+        log.info("用户登录成功 - userId:{}, username:{}, role:{}", user.getId(), user.getUsername(), user.getRole());
         return CommonResponse.success(Map.of(
                 "token", issuedToken.token(),
                 "tokenType", "Bearer",
                 "expiresAt", issuedToken.expiresAt(),
                 "id", user.getId(),
-                "username", user.getUsername()));
+                "username", user.getUsername(),
+                "role", user.getRole().name()));
     }
 
     @GetMapping("/session")
@@ -70,7 +74,8 @@ public class UserController {
                 .orElseThrow(() -> new IllegalArgumentException("用户不存在"));
         return CommonResponse.success(Map.of(
                 "id", user.getId(),
-                "username", user.getUsername()));
+                "username", user.getUsername(),
+                "role", user.getRole().name()));
     }
 
 }

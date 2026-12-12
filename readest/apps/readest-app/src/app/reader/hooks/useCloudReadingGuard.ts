@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useReaderStore } from '@/store/readerStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import {
   getCloudReadingSession,
   getCloudReadingSessions,
@@ -43,8 +44,12 @@ export function useCloudReadingGuard(onUnavailable: () => void) {
     const offline = () => invalidateCloudReadingSessions();
     window.addEventListener('offline', offline);
     const unsubscribeSettings = useSettingsStore.subscribe((state, previous) => {
-      if (state.settings.googleDrive?.accountLabel !== previous.settings.googleDrive?.accountLabel)
-        invalidateCloudReadingSessions();
+      if (state.settings.googleDrive?.accountLabel !== previous.settings.googleDrive?.accountLabel) {
+        const nonAdminIds = getCloudReadingSessions()
+          .filter((s) => !s.account.startsWith('admin:'))
+          .map((s) => s.book.hash);
+        if (nonAdminIds.length) invalidateCloudReadingSessions(nonAdminIds);
+      }
     });
     const check = async () => {
       if (checking || disposed) return;
@@ -56,9 +61,17 @@ export function useCloudReadingGuard(onUnavailable: () => void) {
       }
       checking = true;
       try {
-        const provider = await buildGoogleDriveProvider();
+        const needsDrive = sessions.some((s) => !s.account.startsWith('admin:'));
+        const provider = needsDrive ? await buildGoogleDriveProvider() : null;
         for (const session of sessions) {
           if (disposed || getCloudReadingSession(session.book.hash) !== session) continue;
+          if (session.account.startsWith('admin:')) {
+            const ra = getReadingAssistantSession();
+            const available =
+              ra?.role === 'ADMIN' && session.account === `admin:${ra.username}`;
+            if (!disposed && !available) invalidateCloudReadingSessions([session.book.hash]);
+            continue;
+          }
           try {
             const account = useSettingsStore.getState().settings.googleDrive?.accountLabel;
             const available =

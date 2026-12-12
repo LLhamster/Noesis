@@ -28,6 +28,13 @@ public class BookIndexProducer {
     }
 
     /**
+     * 发送书籍异步解析与 RAG 向量化消息（不阻塞前台请求）
+     */
+    public void sendRagIndexMessage(Long bookId) {
+        sendMessageAfterCommit(bookId, "rag_index");
+    }
+
+    /**
      * 发送书籍删除消息（异步触发 ES 删除）
      */
     public void sendDeleteMessage(Long bookId) {

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import com.example.httpreading.common.web.CommonResponse;
 import com.example.httpreading.domain.user.User;
+import com.example.httpreading.domain.user.UserRole;
 import com.example.httpreading.dto.AuthRequest;
 import com.example.httpreading.common.security.JwtService;
 import com.example.httpreading.service.UserService;
@@ -31,24 +32,28 @@ class UserControllerTest {
         request.setPassword("secret");
 
         when(userService.authenticate("reader", "secret")).thenReturn(Optional.of(user));
-        when(jwtService.issueToken(7L, "reader"))
+        when(jwtService.issueToken(7L, "reader", UserRole.USER))
                 .thenReturn(new JwtService.IssuedToken("signed-token", expiresAt));
 
         CommonResponse<Map<String, Object>> response = controller.login(request);
 
         assertThat(response.getData()).containsEntry("token", "signed-token");
         assertThat(response.getData()).containsEntry("expiresAt", expiresAt);
+        assertThat(response.getData()).containsEntry("role", "USER");
     }
 
     @Test
     void sessionReturnsAuthenticatedUser() {
-        when(userService.findById(7L)).thenReturn(Optional.of(user(7L, "reader")));
+        User admin = user(1L, "admin");
+        admin.setRole(UserRole.ADMIN);
+        when(userService.findById(1L)).thenReturn(Optional.of(admin));
 
-        CommonResponse<Map<String, Object>> response = controller.session(7L);
+        CommonResponse<Map<String, Object>> response = controller.session(1L);
 
         assertThat(response.getData())
-                .containsEntry("id", 7L)
-                .containsEntry("username", "reader");
+                .containsEntry("id", 1L)
+                .containsEntry("username", "admin")
+                .containsEntry("role", "ADMIN");
     }
 
     private User user(Long id, String username) {

@@ -98,6 +98,7 @@ public class DataInitializer implements CommandLineRunner {
     public void run(String... args) {
         // 检查是否已有数据
         if (booksRepository.count() > 0) {
+            ensureBuiltInAdminRole();
             log.info("数据库已有数据，跳过初始化。当前书籍数：{}", booksRepository.count());
             return;
         }
@@ -129,10 +130,23 @@ public class DataInitializer implements CommandLineRunner {
             User user = new User();
             user.setUsername(userData[0]);
             user.setPasswordHash(passwordEncoder.encode(userData[1]));
+            user.setRole("admin".equals(userData[0])
+                    ? com.example.httpreading.domain.user.UserRole.ADMIN
+                    : com.example.httpreading.domain.user.UserRole.USER);
             user.setCreateTime(LocalDateTime.now().minusDays(random.nextInt(30)));
             users.add(userRepository.save(user));
         }
         return users;
+    }
+
+    private void ensureBuiltInAdminRole() {
+        userRepository.findByUsername("admin").ifPresent(admin -> {
+            if (admin.getRole() != com.example.httpreading.domain.user.UserRole.ADMIN) {
+                admin.setRole(com.example.httpreading.domain.user.UserRole.ADMIN);
+                userRepository.save(admin);
+                log.info("已将内置 admin 账号角色升级为 ADMIN");
+            }
+        });
     }
 
     private List<Books> createBooks() {

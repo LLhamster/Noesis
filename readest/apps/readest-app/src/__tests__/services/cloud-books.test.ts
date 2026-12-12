@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 import type { Book } from '@/types/book';
 import {
   loadCloudBookshelf,

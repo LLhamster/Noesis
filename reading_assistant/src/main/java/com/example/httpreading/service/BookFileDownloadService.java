@@ -3,6 +3,7 @@ package com.example.httpreading.service;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.example.httpreading.common.web.ErrorCode;
@@ -13,24 +14,40 @@ public class BookFileDownloadService {
 
     private final BooksService booksService;
     private final DocumentStorageService documentStorageService;
+    private final BookCacheService bookCacheService;
 
     public BookFileDownloadService(BooksService booksService,
                                    DocumentStorageService documentStorageService) {
+        this(booksService, documentStorageService, null);
+    }
+
+    @Autowired
+    public BookFileDownloadService(BooksService booksService,
+                                   DocumentStorageService documentStorageService,
+                                   BookCacheService bookCacheService) {
         this.booksService = booksService;
         this.documentStorageService = documentStorageService;
+        this.bookCacheService = bookCacheService;
     }
 
     public BookFileDownload getDownload(Long bookId) {
+        return getDownload(bookId, true);
+    }
+
+    public BookFileDownload getDownload(Long bookId, boolean isAdmin) {
         Books book = booksService.getBooks(bookId);
         if (book == null) {
             throw ErrorCode.BOOK_NOT_FOUND.toException();
         }
+        if (!isAdmin) {
+            throw ErrorCode.FORBIDDEN.toException("仅管理员可访问后端书库");
+        }
+
         if (book.getSourceFilePath() == null || book.getSourceFilePath().isBlank()) {
             throw ErrorCode.RESOURCE_NOT_FOUND.toException("该书没有可下载的原始文件");
         }
-
         DocumentStorageService.StoredSourceFile source =
-            documentStorageService.readBookSource(bookId, book.getSourceFilePath());
+                documentStorageService.readBookSource(bookId, book.getSourceFilePath());
         String sourceHash = book.getSourceHash();
         if (sourceHash == null || sourceHash.isBlank()) {
             sourceHash = documentStorageService.sha256(book.getSourceFilePath());

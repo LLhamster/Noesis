@@ -9,6 +9,8 @@ import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.example.httpreading.domain.user.UserRole;
+
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -28,20 +30,31 @@ public class JwtService {
     }
 
     public String generateToken(Long userId, String username) {
-        return issueToken(userId, username).token();
+        return issueToken(userId, username, UserRole.USER).token();
     }
 
     public IssuedToken issueToken(Long userId, String username) {
+        return issueToken(userId, username, UserRole.USER);
+    }
+
+    public IssuedToken issueToken(Long userId, String username, UserRole role) {
+        UserRole effectiveRole = role != null ? role : UserRole.USER;
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(ttlSeconds);
         String token = Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
+                .claim("role", effectiveRole.name())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(key)
                 .compact();
         return new IssuedToken(token, expiresAt);
+    }
+
+    public UserRole getRole(String token) {
+        Claims claims = parseClaims(token);
+        return UserRole.fromString(claims.get("role", String.class));
     }
 
     public Claims parseClaims(String token) {

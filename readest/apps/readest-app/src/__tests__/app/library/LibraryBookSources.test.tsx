@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 import LibraryBookSources from '@/app/library/components/LibraryBookSources';
 import type { Book } from '@/types/book';
 import { syncBooksToBackend } from '@/services/readingAssistant/bookSync';
@@ -7,8 +8,33 @@ import { openCloudBookOnline, downloadCloudBookToLocal } from '@/services/cloudB
 
 const state = vi.hoisted(() => ({
   account: 'reader@example.test',
+  isAdmin: true,
   navigate: vi.fn(),
   load: vi.fn(),
+}));
+vi.mock('@/context/AuthContext', () => ({
+  useAuth: () => ({
+    isAdmin: state.isAdmin,
+    role: state.isAdmin ? 'ADMIN' : 'USER',
+    user: { id: '1' },
+    token: 't',
+    login: vi.fn(),
+    logout: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+vi.mock('@/services/readingAssistant/client', () => ({
+  getReadingAssistantSession: () =>
+    state.isAdmin
+      ? {
+          serverUrl: 'http://localhost:8090',
+          token: 't',
+          userId: 1,
+          username: 'admin',
+          role: 'ADMIN',
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        }
+      : null,
 }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (key: string) => key }));
 vi.mock('@/hooks/useAppRouter', () => ({ useAppRouter: () => ({}) }));
@@ -193,4 +219,45 @@ it('includes cloud books with backend progress in Reading without prior clicks',
   fireEvent.click(screen.getByRole('tab', { name: 'Reading' }));
   expect(screen.getByRole('button', { name: 'Backend Progress Book' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Fresh Book' })).toBeNull();
+});
+
+it('hides backend sync button for non-admin users', () => {
+  state.isAdmin = false;
+  render(<LibraryBookSources source='local' {...props()} />);
+  expect(screen.queryByRole('button', { name: 'Sync local books to backend' })).toBeNull();
+  state.isAdmin = true;
+});
+
+it('cancels in-flight book loading and skips navigation when user cancels or switches back', async () => {
+  const cloudBook = {
+    sourceHash: '5'.repeat(32),
+    path: `/Readest/books/${'5'.repeat(32)}/SlowBook.epub`,
+    name: 'SlowBook.epub',
+    title: 'Slow Book',
+    author: 'Author E',
+    bookId: 99,
+  };
+  state.load.mockResolvedValue([cloudBook]);
+  let capturedSignal: AbortSignal | undefined;
+  let resolveOpen!: (value: Book) => void;
+  vi.mocked(openCloudBookOnline).mockImplementation(
+    (_book, signal) =>
+      new Promise<Book>((resolve) => {
+        capturedSignal = signal;
+        resolveOpen = resolve;
+      }),
+  );
+
+  render(<LibraryBookSources source='gdrive' {...props()} />);
+  const cardBtn = await screen.findByRole('button', { name: 'Slow Book' });
+  fireEvent.click(cardBtn);
+
+  const cancelBtn = await screen.findByRole('button', { name: 'Cancel loading' });
+  expect(capturedSignal?.aborted).toBe(false);
+  fireEvent.click(cancelBtn);
+
+  expect(capturedSignal?.aborted).toBe(true);
+  resolveOpen({ hash: 'h99' } as Book);
+  await Promise.resolve();
+  expect(state.navigate).not.toHaveBeenCalled();
 });

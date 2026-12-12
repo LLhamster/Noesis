@@ -21,6 +21,10 @@ public class User {
     @Column(name = "created_at")
     private LocalDateTime createTime;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", length = 20)
+    private UserRole role = UserRole.USER;
+
     public Long getId(){
         return Id;
     }
@@ -51,5 +55,13 @@ public class User {
     
     public void setCreateTime(LocalDateTime createTime){
         this.createTime = createTime;
+    }
+
+    public UserRole getRole() {
+        return role != null ? role : UserRole.USER;
+    }
+
+    public void setRole(UserRole role) {
+        this.role = role != null ? role : UserRole.USER;
     }
 }

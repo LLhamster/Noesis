@@ -16,7 +16,11 @@ import {
   writePersistedCloudShelf,
 } from './cloudBooksCache';
 import { getReadingAssistantSession } from '@/services/readingAssistant/client';
-import { listReadingAssistantBooks } from '@/services/readingAssistant/library';
+import {
+  downloadBackendBookFile,
+  fetchBackendBookCover,
+  listReadingAssistantBooks,
+} from '@/services/readingAssistant/library';
 import { getLocalBookFilename, isSameBookTitleAndAuthor } from '@/utils/book';
 import type { Book } from '@/types/book';
 import type { AppService } from '@/types/system';
@@ -54,26 +58,34 @@ const assertOnline = () => {
 };
 const connectedProvider = async () => {
   assertOnline();
-  const account = useSettingsStore.getState().settings.googleDrive?.accountLabel;
+  const raSession = getReadingAssistantSession();
+  const adminMode = raSession?.role === 'ADMIN';
+  const account = adminMode
+    ? `admin:${raSession.username}`
+    : useSettingsStore.getState().settings.googleDrive?.accountLabel;
   if (!account) throw new Error('Connect Google Drive to open the cloud bookshelf.');
   const cache = getCloudBooksMemory(account);
-  cache.provider ??= buildGoogleDriveProvider().catch((error: unknown) => {
-    cache.provider = null;
-    throw error;
-  });
-  const provider = await cache.provider;
-  if (!provider) throw new Error('Connect Google Drive to open the cloud bookshelf.');
+  let provider: FileSyncProvider | null = null;
+  if (!adminMode) {
+    cache.provider ??= buildGoogleDriveProvider().catch((error: unknown) => {
+      cache.provider = null;
+      throw error;
+    });
+    provider = await cache.provider;
+    if (!provider) throw new Error('Connect Google Drive to open the cloud bookshelf.');
+  }
   const check = () => {
     assertOnline();
-    if (
-      !isCurrentCloudBooksMemory(cache) ||
-      useSettingsStore.getState().settings.googleDrive?.accountLabel !== account
-    ) {
-      throw new Error('The Google account changed. Open the cloud bookshelf again.');
+    const currentAdmin = getReadingAssistantSession()?.role === 'ADMIN';
+    const currentAccount = currentAdmin
+      ? `admin:${getReadingAssistantSession()?.username ?? ''}`
+      : useSettingsStore.getState().settings.googleDrive?.accountLabel;
+    if (!isCurrentCloudBooksMemory(cache) || currentAccount !== account) {
+      throw new Error('The account changed. Open the cloud bookshelf again.');
     }
   };
   check();
-  return { provider, account, check, cache };
+  return { provider, account, check, cache, adminMode };
 };
 
 export const listDriveBookFiles = async (
@@ -168,14 +180,15 @@ const listBackendCloudBooks = async (): Promise<CloudShelfBook[]> => {
     const result = await listReadingAssistantBooks(page);
     for (const item of result.books) {
       const match = item.cloudDrivePath ? CLOUD_EPUB_PATH_RE.exec(item.cloudDrivePath) : null;
-      if (!match) continue;
-      const sourceHash = match[1]!;
-      const name = match[2]!;
+      const sourceHash = match ? match[1]! : String(item.id).padStart(32, '0');
+      const safeTitle = (item.title || `book-${item.id}`).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+      const name = match ? match[2]! : `${safeTitle}.${item.format || 'epub'}`;
+      const path = item.cloudDrivePath || `/Readest/books/${sourceHash}/${name}`;
       books.push({
         sourceHash,
-        path: item.cloudDrivePath!,
+        path,
         name,
-        title: item.title || name.replace(/\.epub$/i, ''),
+        title: item.title || name.replace(/\.(epub|pdf)$/i, ''),
         author: item.author || '',
         coverPath: `/Readest/books/${sourceHash}/cover.png`,
         indexReady: item.indexReady,
@@ -215,33 +228,11 @@ const listLibraryIndexBooks = async (provider: FileSyncProvider): Promise<CloudS
   return books;
 };
 
-const enrichWithBackendStatus = async (books: CloudShelfBook[]): Promise<CloudShelfBook[]> => {
-  if (!getReadingAssistantSession() || books.length === 0) return books;
-  try {
-    const backendBooks = await listBackendCloudBooks();
-    if (backendBooks.length === 0) return books;
-    const byHash = new Map(backendBooks.map((b) => [b.sourceHash, b]));
-    return books.map((book) => {
-      const match = byHash.get(book.sourceHash);
-      return match
-        ? {
-            ...book,
-            indexReady: match.indexReady,
-            ...(match.hasProgress !== undefined ? { hasProgress: match.hasProgress } : {}),
-            bookId: match.bookId,
-          }
-        : book;
-    });
-  } catch {
-    return books;
-  }
-};
-
 export const loadCloudBookshelf = async (
   refresh = false,
   onProgress?: (books: CloudShelfBook[]) => void,
 ): Promise<CloudShelfBook[]> => {
-  const { provider, account, check, cache } = await connectedProvider();
+  const { provider, account, check, cache, adminMode } = await connectedProvider();
   if (!cache.listing && !refresh && cache.books && Date.now() < cache.expires) {
     onProgress?.(cache.books);
     return cache.books;
@@ -256,20 +247,17 @@ export const loadCloudBookshelf = async (
     cache.covers.clear();
     const previous = cache.books ?? readPersistedCloudShelf(account) ?? [];
     const task = (async () => {
-      if (!refresh && getReadingAssistantSession()) {
-        try {
-          const backendBooks = await listBackendCloudBooks();
-          check();
-          if (backendBooks.length > 0) return backendBooks;
-        } catch {
-          // Fall back to Google Drive listing when backend is unreachable.
-        }
+      if (adminMode) {
+        const backendBooks = await listBackendCloudBooks();
+        check();
+        return backendBooks;
       }
+      if (!provider) return [];
       if (!refresh) {
         try {
           const indexBooks = await listLibraryIndexBooks(provider);
           check();
-          if (indexBooks.length > 0) return await enrichWithBackendStatus(indexBooks);
+          if (indexBooks.length > 0) return indexBooks;
         } catch {
           // Fall back to directory scan when library.json is unavailable.
         }
@@ -279,7 +267,7 @@ export const loadCloudBookshelf = async (
         cache.partialBooks = mergeShelfBatch(previous, books, false);
         for (const listener of cache.listingListeners) listener(cache.partialBooks);
       });
-      return await enrichWithBackendStatus(scanned);
+      return scanned;
     })().then((books) => {
       check();
       cache.books = mergeShelfBatch(previous, books, true);
@@ -301,10 +289,39 @@ export const loadCloudBookshelf = async (
   }
 };
 
-const readCloudBook = async (source: CloudShelfBook) => {
-  const { provider, account, check, cache } = await connectedProvider();
+const throwIfAborted = (signal?: AbortSignal) => {
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+};
+
+const readCloudBook = async (source: CloudShelfBook, signal?: AbortSignal) => {
+  throwIfAborted(signal);
+  const { provider, account, check, cache, adminMode } = await connectedProvider();
   if (!/^\/Readest\/books\/[a-f0-9]{32}\/[^/\\\x00-\x1f]+\.epub$/i.test(source.path))
     throw new Error('Invalid cloud book path.');
+  if (adminMode && source.bookId) {
+    const etag = `backend-${source.bookId}-${source.sourceHash}`;
+    const existing = cache.files.get(source.path);
+    if (existing && existing.etag === etag) {
+      cacheCloudFile(cache, source.path, existing);
+      return { file: existing.file, account, check };
+    }
+    const diskCached = await getCachedCloudBookFile(source.path, etag);
+    throwIfAborted(signal);
+    check();
+    if (diskCached) {
+      cacheCloudFile(cache, source.path, { file: diskCached, etag });
+      return { file: diskCached, account, check };
+    }
+    const file = await downloadBackendBookFile(source.bookId, source.name, 'epub', signal);
+    throwIfAborted(signal);
+    check();
+    cacheCloudFile(cache, source.path, { file, etag });
+    void putCachedCloudBookFile(source.path, file, etag);
+    return { file, account, check };
+  }
+  if (!provider) throw new Error('Connect Google Drive to open the cloud bookshelf.');
   let task = cache.pendingFiles.get(source.path);
   if (!task) {
     task = (async () => {
@@ -365,7 +382,7 @@ const readCloudBook = async (source: CloudShelfBook) => {
 };
 
 export const loadCloudBookCover = async (source: CloudShelfBook): Promise<Blob | null> => {
-  const { provider, cache, check } = await connectedProvider();
+  const { provider, cache, check, adminMode } = await connectedProvider();
   if (cache.covers.has(source.path)) return cache.covers.get(source.path)!;
   let task = cache.pendingCovers.get(source.path);
   if (!task) {
@@ -373,7 +390,13 @@ export const loadCloudBookCover = async (source: CloudShelfBook): Promise<Blob |
       check();
       let cover = await getCachedCloudCover(source.sourceHash);
       check();
-      if (!cover) {
+      if (!cover && adminMode && source.bookId) {
+        cover = await fetchBackendBookCover(source.bookId).catch(() => null);
+        check();
+        if (cover) {
+          void putCachedCloudCover(source.sourceHash, cover);
+        }
+      } else if (!cover && provider) {
         const coverPath = source.path.slice(0, source.path.lastIndexOf('/')) + '/cover.png';
         if (source.coverPath === coverPath) {
           const bytes = await provider.readBinary(coverPath).catch(() => null);
@@ -404,10 +427,17 @@ export const loadCloudBookCover = async (source: CloudShelfBook): Promise<Blob |
   }
 };
 
-export const openCloudBookOnline = async (source: CloudShelfBook): Promise<Book> => {
-  const { file, account, check } = await readCloudBook(source);
+export const openCloudBookOnline = async (
+  source: CloudShelfBook,
+  signal?: AbortSignal,
+): Promise<Book> => {
+  throwIfAborted(signal);
+  const { file, account, check } = await readCloudBook(source, signal);
+  throwIfAborted(signal);
   const metadata = await readCloudImportMetadata(file);
+  throwIfAborted(signal);
   const hash = await partialMD5(file);
+  throwIfAborted(signal);
   check();
   void getCachedCloudCover(source.sourceHash).then(async (existing) => {
     if (existing) return;
@@ -454,6 +484,7 @@ export const downloadCloudBookToLocal = async (source: CloudShelfBook): Promise<
 export const uploadLocalBookToCloud = async (book: Book): Promise<void> => {
   if (book.format !== 'EPUB') throw new Error('Cloud import currently supports EPUB files only.');
   const { provider, check, cache } = await connectedProvider();
+  if (!provider) throw new Error('Connect Google Drive to upload to cloud.');
   const appService = await env.getAppService();
   const store = createAppLocalStore({
     appService,

@@ -14,6 +14,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.httpreading.domain.user.UserRole;
+
 @WebMvcTest(SecurityConfigTest.ProbeController.class)
 @Import({
     SecurityConfig.class,
@@ -42,6 +44,25 @@ class SecurityConfigTest {
         mockMvc.perform(get("/api/admin/probe"))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value(40101));
+    }
+
+    @Test
+    void forbidsNonAdminFromAdminEndpoints() throws Exception {
+        org.mockito.Mockito.when(jwtService.getUserId("user-token")).thenReturn(7L);
+        org.mockito.Mockito.when(jwtService.getRole("user-token")).thenReturn(UserRole.USER);
+        mockMvc.perform(get("/api/admin/probe")
+                .header("Authorization", "Bearer user-token"))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value(40301));
+    }
+
+    @Test
+    void allowsAdminOnAdminEndpoints() throws Exception {
+        org.mockito.Mockito.when(jwtService.getUserId("admin-token")).thenReturn(1L);
+        org.mockito.Mockito.when(jwtService.getRole("admin-token")).thenReturn(UserRole.ADMIN);
+        mockMvc.perform(get("/api/admin/probe")
+                .header("Authorization", "Bearer admin-token"))
+            .andExpect(status().isOk());
     }
 
     @Test

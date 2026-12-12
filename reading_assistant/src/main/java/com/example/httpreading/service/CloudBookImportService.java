@@ -9,12 +9,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 
+import com.example.httpreading.common.messaging.BookIndexProducer;
 import com.example.httpreading.domain.entity.Books;
 import com.example.httpreading.domain.entity.CloudBookImport;
 import com.example.httpreading.repository.BooksRepository;
@@ -24,10 +26,20 @@ import com.example.httpreading.repository.CloudBookImportRepository;
 public class CloudBookImportService {
     private final BooksRepository books;
     private final CloudBookImportRepository imports;
+    private final BookIndexProducer bookIndexProducer;
 
     public CloudBookImportService(BooksRepository books, CloudBookImportRepository imports) {
+        this(books, imports, null);
+    }
+
+    @Autowired
+    public CloudBookImportService(
+            BooksRepository books,
+            CloudBookImportRepository imports,
+            BookIndexProducer bookIndexProducer) {
         this.books = books;
         this.imports = imports;
+        this.bookIndexProducer = bookIndexProducer;
     }
 
     public Decision prepare(Long userId, UUID requestId, String title, String author, String sha256) {
@@ -112,6 +124,9 @@ public class CloudBookImportService {
         book.setUpdatedAt(now);
         Long bookId = books.saveAndFlush(book).getId();
         reservation.complete(bookId);
+        if (bookIndexProducer != null) {
+            bookIndexProducer.sendRagIndexMessage(bookId);
+        }
         return bookId;
     }
 

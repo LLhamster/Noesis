@@ -60,8 +60,6 @@ import GoogleDriveForm from './integrations/GoogleDriveForm';
 import OneDriveForm from './integrations/OneDriveForm';
 import ICloudForm from './integrations/ICloudForm';
 import S3Form from './integrations/S3Form';
-import ReadingAssistantForm from './integrations/ReadingAssistantForm';
-import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import { persistCloudProviderEnabled } from './integrations/cloudSync';
 import {
   canToggleCloudProvider,
@@ -98,7 +96,6 @@ type SubPage =
   | 'audiobookshelf'
   | 'send'
   | 'localsend'
-  | 'reading-assistant'
   | null;
 
 /**
@@ -244,8 +241,7 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'opds' ||
       requestedSubPage === 'audiobookshelf' ||
       requestedSubPage === 'send' ||
-      requestedSubPage === 'localsend' ||
-      requestedSubPage === 'reading-assistant'
+      requestedSubPage === 'localsend'
     ) {
       setSubPage(requestedSubPage);
     } else if (requestedSubPage === 'cloudsync') {
@@ -501,12 +497,6 @@ const IntegrationsPanel: React.FC = () => {
         <ABSForm onBack={() => setSubPage(null)} />
       </div>
     );
-  if (subPage === 'reading-assistant')
-    return (
-      <div className='my-4 w-full'>
-        <ReadingAssistantForm onBack={() => setSubPage(null)} />
-      </div>
-    );
   if (subPage === 'send')
     return (
       <div className='my-4 w-full'>
@@ -623,10 +613,6 @@ const IntegrationsPanel: React.FC = () => {
   const opdsStatus =
     opdsCount > 0 ? _('{{count}} catalog', { count: opdsCount }) : _('No catalogs');
   const absStatus = absCount > 0 ? _('{{count}} server', { count: absCount }) : _('No servers');
-  const readingAssistantSession = getReadingAssistantSession();
-  const readingAssistantStatus = readingAssistantSession
-    ? _('Connected as {{user}}', { user: readingAssistantSession.username })
-    : _('Not connected');
   // Enabled rows show the announced device name (falling back to the stored
   // custom alias, then a bare "On" until the service reports its alias).
   const localSendName = localSendAlias || getLocalSendAlias();
@@ -857,12 +843,6 @@ const IntegrationsPanel: React.FC = () => {
         <SectionTitle className='mb-2'>{_('Content Sources')}</SectionTitle>
         <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
           <div className='divide-base-200 divide-y'>
-            <IntegrationRow
-              icon={RiDatabase2Line}
-              title={_('Reading Assistant')}
-              status={readingAssistantStatus}
-              onClick={() => setSubPage('reading-assistant')}
-            />
             <IntegrationRow
               icon={RiRssLine}
               title={_('OPDS Catalogs')}

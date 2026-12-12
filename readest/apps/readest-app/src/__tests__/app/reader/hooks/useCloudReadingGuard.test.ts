@@ -1,6 +1,7 @@
 import { StrictMode, createElement } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 import type { Book } from '@/types/book';
 import {
   createCloudReadingSession,

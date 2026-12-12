@@ -249,29 +249,37 @@ public class DocumentStorageService {
     }
 
     public StoredSourceFile readBookSource(Long bookId, String relativePath) {
+        return readBookFileUnderRoot(bookId, relativePath, "books/" + bookId + "/source", "原始书籍");
+    }
+
+    public StoredSourceFile readCachedBookSource(Long bookId, String relativePath) {
+        return readBookFileUnderRoot(bookId, relativePath, "cache/books/" + bookId, "缓存书籍");
+    }
+
+    private StoredSourceFile readBookFileUnderRoot(Long bookId, String relativePath, String rootRelativePath, String label) {
         if (bookId == null || bookId <= 0) {
             throw ErrorCode.BAD_REQUEST.toException("书籍 ID 不合法");
         }
-        Path sourceRoot = resolveRelativePath("books/" + bookId + "/source");
+        Path sourceRoot = resolveRelativePath(rootRelativePath);
         Path resolved = resolveRelativePath(relativePath);
         if (!resolved.startsWith(sourceRoot)) {
-            throw ErrorCode.BAD_REQUEST.toException("原始书籍文件不属于指定书籍");
+            throw ErrorCode.BAD_REQUEST.toException(label + "文件不属于指定书籍");
         }
         if (!Files.isRegularFile(resolved)) {
-            throw ErrorCode.RESOURCE_NOT_FOUND.toException("原始书籍文件不存在");
+            throw ErrorCode.RESOURCE_NOT_FOUND.toException(label + "文件不存在");
         }
         try {
             Path realSourceRoot = sourceRoot.toRealPath();
             Path realFile = resolved.toRealPath();
             if (!realFile.startsWith(realSourceRoot)) {
-                throw ErrorCode.BAD_REQUEST.toException("原始书籍文件路径不安全");
+                throw ErrorCode.BAD_REQUEST.toException(label + "文件路径不安全");
             }
             return new StoredSourceFile(
                 realFile,
                 sourceMediaType(realFile.getFileName().toString()),
                 Files.size(realFile));
         } catch (IOException e) {
-            throw ErrorCode.INTERNAL_ERROR.toException("无法读取原始书籍文件");
+            throw ErrorCode.INTERNAL_ERROR.toException("无法读取" + label + "文件");
         }
     }
 

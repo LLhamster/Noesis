@@ -14,8 +14,6 @@ import { setCacheManagerDialogVisible } from '@/app/library/components/CacheMana
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
 import { useThemeStore } from '@/store/themeStore';
-import { useQuotaStats } from '@/hooks/useQuotaStats';
-import { isReadestCloudEnabled } from '@/services/sync/cloudSyncProvider';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -37,7 +35,6 @@ import { selectDirectory } from '@/utils/bridge';
 import { nextThemeMode } from '@/utils/ambientLight';
 import UserAvatar from '@/components/UserAvatar';
 import MenuItem from '@/components/MenuItem';
-import Quota from '@/components/Quota';
 import Menu from '@/components/Menu';
 import { type AppLockDialogMode, useAppLockStore } from '@/store/appLockStore';
 
@@ -50,8 +47,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   const _ = useTranslation();
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
-  const { user } = useAuth();
-  const { userProfilePlan, quotas } = useQuotaStats(true);
+  const { user, isAdmin, logout } = useAuth();
   const { themeMode, setThemeMode } = useThemeStore();
   const { settings, setSettingsDialogOpen } = useSettingsStore();
   const [isAlwaysOnTop, setIsAlwaysOnTop] = useState(settings.alwaysOnTop);
@@ -167,11 +163,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
     setIsOpenLastBooks(newValue);
   };
 
-  const handleUpgrade = () => {
-    navigateToProfile(router);
-    setIsDropdownOpen?.(false);
-  };
-
   const handleSetRootDir = () => {
     setMigrateDataDirDialogVisible(true);
     setIsDropdownOpen?.(false);
@@ -268,16 +259,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
   const coverDir = savedBookCoverPath ? savedBookCoverPath.split('/').pop() : 'Images';
   const savedBookCoverDescription = `💾 ${coverDir}/last-book-cover.png`;
 
-  // The sync row reports the health of whatever the user selected. Native
-  // cursors freeze while Readest Cloud is off (the book/progress/note channels
-  // are gated), so the file engine's timestamps have to stand in.
-  const readestEnabled = isReadestCloudEnabled(settings);
-  // Shared with the reader's View menu (#5910) so both surfaces answer "is my
-  // sync healthy?" identically. The hook gates the native cursors on whether
-  // Readest Cloud is actually enabled and drops backends that cannot run right
-  // now (a web Google Drive whose token expired is still `enabled` but silently
-  // skipped, so counting it would inflate the count and lend its stale
-  // lastSyncedAt to "Synced X ago").
   const syncStatus = useCloudSyncStatus(
     Math.max(
       settings.lastSyncedAtBooks || 0,
@@ -316,57 +297,55 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
           }
         >
           <ul className='ms-0 flex flex-col ps-0 before:hidden'>
+            {fileBackendCount > 0 && (
+              <>
+                <MenuItem
+                  label={_('Cloud File Transfers')}
+                  Icon={MdCloudSync}
+                  description={
+                    hasActiveTransfers
+                      ? _('{{activeCount}} active, {{pendingCount}} pending', {
+                          activeCount: stats.active,
+                          pendingCount: stats.pending,
+                        })
+                      : stats.failed > 0
+                        ? _('{{failedCount}} failed', { failedCount: stats.failed })
+                        : ''
+                  }
+                  onClick={openTransferQueue}
+                />
+                <MenuItem
+                  label={syncStatus.label}
+                  Icon={syncStatus.needsSignIn || syncStatus.failed ? MdSyncProblem : MdSync}
+                  labelClass='ps-2 pe-1 mx-0!'
+                  iconClassName={
+                    (user && isSyncing) || syncStatus.syncing ? 'animate-reverse-spin' : ''
+                  }
+                  onClick={handleSyncLibrary}
+                  description={
+                    syncStatus.providers.length > 1
+                      ? _('Library sync via {{count}} providers', {
+                          count: syncStatus.providers.length,
+                        })
+                      : _('Library sync via {{provider}}', {
+                          provider: firstProviderName,
+                        })
+                  }
+                />
+              </>
+            )}
             <MenuItem
-              label={_('Cloud File Transfers')}
-              Icon={MdCloudSync}
-              description={
-                hasActiveTransfers
-                  ? _('{{activeCount}} active, {{pendingCount}} pending', {
-                      activeCount: stats.active,
-                      pendingCount: stats.pending,
-                    })
-                  : stats.failed > 0
-                    ? _('{{failedCount}} failed', { failedCount: stats.failed })
-                    : ''
-              }
-              onClick={openTransferQueue}
+              label={_('Account')}
+              description={isAdmin ? _('Admin') : _('User')}
+              onClick={handleUserProfile}
             />
             <MenuItem
-              label={syncStatus.label}
-              Icon={syncStatus.needsSignIn || syncStatus.failed ? MdSyncProblem : MdSync}
-              labelClass='ps-2 pe-1 mx-0!'
-              iconClassName={
-                (user && isSyncing) || syncStatus.syncing ? 'animate-reverse-spin' : ''
-              }
-              onClick={handleSyncLibrary}
-              description={
-                fileBackendCount === 0
-                  ? undefined
-                  : syncStatus.providers.length > 1
-                    ? // Several providers named in full would overrun the row; show a
-                      // count. `count` (not a plain var) so i18next applies each
-                      // locale's plural rule — the common case is exactly 2, where
-                      // Slavic/Arabic paucal forms differ from the generic plural.
-                      _('Library sync via {{count}} providers', {
-                        count: syncStatus.providers.length,
-                      })
-                    : _('Library sync via {{provider}}', {
-                        provider: firstProviderName,
-                      })
-              }
+              label={_('Sign Out')}
+              onClick={() => {
+                logout();
+                setIsDropdownOpen?.(false);
+              }}
             />
-            {readestEnabled ? (
-              <button
-                onClick={handleUserProfile}
-                className='hover:bg-base-300 w-full rounded-md'
-                style={{
-                  paddingInlineStart: `${iconSize}px`,
-                }}
-              >
-                <Quota quotas={quotas} labelClassName='h-10 pl-3 pr-2' />
-              </button>
-            ) : null}
-            <MenuItem label={_('Account')} onClick={handleUserProfile} />
           </ul>
         </MenuItem>
       ) : (
@@ -476,9 +455,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ onPullLibrary, setIsDropdow
         </ul>
       </MenuItem>
       <hr aria-hidden='true' className='border-base-200 my-1' />
-      {user && userProfilePlan === 'free' && (
-        <MenuItem label={_('Upgrade to Readest Premium')} onClick={handleUpgrade} />
-      )}
       {isWebAppPlatform() && <MenuItem label={_('Download Readest')} onClick={downloadReadest} />}
       <MenuItem label={_('About Readest')} onClick={showAboutReadest} />
     </Menu>

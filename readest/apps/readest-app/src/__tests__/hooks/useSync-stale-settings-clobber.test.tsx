@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 import { act, cleanup, renderHook } from '@testing-library/react';
 import type { SystemSettings } from '@/types/settings';
 

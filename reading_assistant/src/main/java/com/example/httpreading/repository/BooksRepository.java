@@ -21,6 +21,8 @@ public interface BooksRepository extends JpaRepository<Books, Long> {
 
     Optional<Books> findBySourceHash(String sourceHash);
 
+    Optional<Books> findByCloudDrivePath(String cloudDrivePath);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select book from Books book where book.id = :id")
     Optional<Books> findBookForConversationUpdate(Long id);

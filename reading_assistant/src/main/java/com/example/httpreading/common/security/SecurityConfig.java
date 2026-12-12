@@ -56,6 +56,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // 页面和静态资源
                         .requestMatchers(HttpMethod.GET, "/", "/reader.html", "/static/**").permitAll()
+                        // 管理员接口仅限 ADMIN 角色
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // 其他请求需要登录
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

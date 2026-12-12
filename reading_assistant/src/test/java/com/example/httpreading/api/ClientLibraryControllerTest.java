@@ -12,23 +12,30 @@ import com.example.httpreading.domain.entity.Books;
 import com.example.httpreading.domain.user.Reading;
 import com.example.httpreading.repository.ReadingRepository;
 import com.example.httpreading.service.BooksService;
+import com.example.httpreading.service.UserService;
 
 class ClientLibraryControllerTest {
     @Test
-    void listsCloudBooksImportedByAnotherAccount() {
+    void listsCloudBooksOnlyForAdminUsers() {
         BooksService service = org.mockito.Mockito.mock(BooksService.class);
+        UserService userService = org.mockito.Mockito.mock(UserService.class);
         Books book = new Books();
         book.setId(8L);
         book.setTitle("Shared EPUB");
         book.setSourceFormat("epub");
-        book.setCloudOwnerId(1L);
-        book.setCloudDrivePath("/Readest/books/shared/book.epub");
+        book.setSourceFilePath("books/8/source/original.epub");
         book.setParseStatus("READY");
         when(service.requestBooks(null, null, 0, 20, "updatedAt", "desc"))
             .thenReturn(new PageImpl<>(List.of(book)));
-        var result = new ClientLibraryController(service, null, null).list(0, 2L);
-        assertThat(result.getData().books()).hasSize(1);
-        assertThat(result.getData().books().get(0).indexReady()).isTrue();
+        when(userService.isAdmin(1L)).thenReturn(true);
+        when(userService.isAdmin(2L)).thenReturn(false);
+
+        var adminResult = new ClientLibraryController(service, null, null, null, userService).list(0, 1L);
+        assertThat(adminResult.getData().books()).hasSize(1);
+        assertThat(adminResult.getData().books().get(0).indexReady()).isTrue();
+
+        var userResult = new ClientLibraryController(service, null, null, null, userService).list(0, 2L);
+        assertThat(userResult.getData().books()).isEmpty();
     }
 
     @Test
@@ -44,8 +51,10 @@ class ClientLibraryControllerTest {
         unavailable.setId(4L);
         when(service.requestBooks(null, null, 0, 20, "updatedAt", "desc"))
             .thenReturn(new PageImpl<>(List.of(book, unavailable)));
+        UserService userService = org.mockito.Mockito.mock(UserService.class);
+        when(userService.isAdmin(1L)).thenReturn(true);
 
-        var result = new ClientLibraryController(service, null, null).list(0, 1L);
+        var result = new ClientLibraryController(service, null, null, null, userService).list(0, 1L);
 
         assertThat(result.getData().books()).hasSize(1);
         assertThat(result.getData().books().get(0).title()).isEqualTo("Example");
@@ -60,12 +69,12 @@ class ClientLibraryControllerTest {
         readingBook.setId(10L);
         readingBook.setTitle("In Progress");
         readingBook.setSourceFormat("epub");
-        readingBook.setCloudDrivePath("/Readest/books/a/book.epub");
+        readingBook.setSourceFilePath("books/10/source/original.epub");
         Books unreadBook = new Books();
         unreadBook.setId(11L);
         unreadBook.setTitle("Unread");
         unreadBook.setSourceFormat("epub");
-        unreadBook.setCloudDrivePath("/Readest/books/b/book.epub");
+        unreadBook.setSourceFilePath("books/11/source/original.epub");
 
         Reading progress = new Reading();
         progress.setBookId(10L);
@@ -77,8 +86,10 @@ class ClientLibraryControllerTest {
             .thenReturn(new PageImpl<>(List.of(readingBook, unreadBook)));
         when(readingRepo.findByUserIdAndBookIdIn(5L, List.of(10L, 11L)))
             .thenReturn(List.of(progress));
+        UserService userService = org.mockito.Mockito.mock(UserService.class);
+        when(userService.isAdmin(5L)).thenReturn(true);
 
-        var result = new ClientLibraryController(service, null, null, readingRepo).list(0, 5L);
+        var result = new ClientLibraryController(service, null, null, readingRepo, userService).list(0, 5L);
 
         assertThat(result.getData().books()).hasSize(2);
         assertThat(result.getData().books().get(0).hasProgress()).isTrue();

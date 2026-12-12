@@ -134,12 +134,17 @@ const getFetch = (): typeof globalThis.fetch =>
     ? tauriFetch
     : globalThis.fetch.bind(globalThis)) as typeof globalThis.fetch;
 
-const request = async (path: string, body?: object): Promise<Response> => {
+const request = async (
+  path: string,
+  body?: object,
+  signal?: AbortSignal,
+): Promise<Response> => {
   const session = getReadingAssistantSession();
   if (!session) throw new ReadingAssistantError('Please sign in again', 401);
   const response = await getFetch()(`${session.serverUrl}${path}`, {
     method: body ? 'POST' : 'GET',
     body: body ? JSON.stringify(body) : undefined,
+    signal,
     headers: {
       Authorization: `Bearer ${session.token}`,
       Accept: 'application/json',
@@ -190,18 +195,58 @@ export const listReadingAssistantBooks = async (page: number): Promise<RemoteBoo
   return { books, hasNext: data['hasNext'] };
 };
 
-export const downloadReadingAssistantBook = async (book: RemoteBook): Promise<File> => {
+export const syncBackendCloudCatalog = async (): Promise<void> => {
+  if (getReadingAssistantSession()?.role !== 'ADMIN') return;
+  await request('/api/client/books/cloud/sync', {});
+};
+
+export const fetchBackendBookCover = async (bookId: number): Promise<Blob | null> => {
+  const session = getReadingAssistantSession();
+  if (!session) return null;
+  const response = await getFetch()(`${session.serverUrl}/api/client/books/${bookId}/cover`, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${session.token}`,
+      Accept: 'image/*',
+    },
+  });
+  if (response.status === 401) {
+    clearReadingAssistantSession();
+    throw new ReadingAssistantError('Please sign in again', 401);
+  }
+  if (!response.ok) return null;
+  const blob = await response.blob();
+  return blob.size > 0 ? blob : null;
+};
+
+export const downloadBackendBookFile = async (
+  bookId: number,
+  filename: string,
+  format: 'epub' | 'pdf' = 'epub',
+  signal?: AbortSignal,
+): Promise<File> => {
+  const response = await request(`/api/client/books/${bookId}/file`, undefined, signal);
+  const blob = await response.blob();
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  return new File([blob], filename, {
+    type: format === 'epub' ? 'application/epub+zip' : 'application/pdf',
+  });
+};
+
+export const downloadReadingAssistantBook = async (
+  book: RemoteBook,
+  signal?: AbortSignal,
+): Promise<File> => {
   const name = `${book.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') || `book-${book.id}`}.${book.format}`;
-  if (book.cloudDrivePath) {
+  if (book.cloudDrivePath && getReadingAssistantSession()?.role !== 'ADMIN') {
     const provider = await buildGoogleDriveProvider();
     const bytes = await provider?.readBinary(book.cloudDrivePath);
     if (!bytes) throw new ReadingAssistantError('Could not find this book in Google Drive.');
     return new File([bytes], name, { type: 'application/epub+zip' });
   }
-  const response = await request(`/api/client/books/${book.id}/file`);
-  return new File([await response.blob()], name, {
-    type: book.format === 'epub' ? 'application/epub+zip' : 'application/pdf',
-  });
+  return downloadBackendBookFile(book.id, name, book.format, signal);
 };
 
 export const uploadBookFileToGoogleDrive = async (file: File): Promise<string> => {
