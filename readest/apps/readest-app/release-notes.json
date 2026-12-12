@@ -1,5 +1,15 @@
 {
   "releases": {
+    "0.5.5": {
+      "date": "2026-12-12",
+      "notes": [
+        "统一账号登录：将 Readest 主登录直接替换为 Reading Assistant 账号密码登录与注册，移除「集成 → 内容来源 → Reading Assistant」入口与旧版套餐/配额残留",
+        "角色权限隔离：后端引入 ADMIN / USER 角色体系并加固 /api/admin/** 鉴权，管理员可直接访问后端书库，普通用户保持个人 Google Drive 或本地导入",
+        "后端直存与异步 RAG：书籍原文件直接保存在后端存储目录（基于 SHA-256 去重），精简掉 reader.html 产物落盘，并通过 RabbitMQ 自动异步完成 RAG 向量化",
+        "快速封面与作者识别：新增轻量 EPUB OPF 元数据与封面提取接口（/api/client/books/{bookId}/cover），解决封面加载慢与「未知作者」问题",
+        "加载可中断返回：支持在书籍加载过程中随时点击「Cancel loading」或切回本地书架立即中止加载并阻止跳转"
+      ]
+    },
     "0.4.13": {
       "date": "2026-12-04",
       "notes": [
