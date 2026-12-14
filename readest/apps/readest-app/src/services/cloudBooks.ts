@@ -20,6 +20,9 @@ import {
   downloadBackendBookFile,
   fetchBackendBookCover,
   listReadingAssistantBooks,
+  listRecentReadingAssistantBooks,
+  type ListReadingAssistantBooksOptions,
+  type RemoteBook,
 } from '@/services/readingAssistant/library';
 import { getLocalBookFilename, isSameBookTitleAndAuthor } from '@/utils/book';
 import type { Book } from '@/types/book';
@@ -51,6 +54,7 @@ export interface CloudShelfBook {
   indexReady?: boolean;
   hasProgress?: boolean;
   bookId?: number;
+  categoryId?: number | null;
 }
 
 const assertOnline = () => {
@@ -173,29 +177,49 @@ const mergeShelfBatch = (
 };
 const CLOUD_EPUB_PATH_RE = /^\/Readest\/books\/([a-f0-9]{32})\/([^/\\\x00-\x1f]+\.epub)$/i;
 
+export const remoteBookToCloudShelfBook = (item: RemoteBook): CloudShelfBook => {
+  const match = item.cloudDrivePath ? CLOUD_EPUB_PATH_RE.exec(item.cloudDrivePath) : null;
+  const sourceHash = match ? match[1]! : String(item.id).padStart(32, '0');
+  const safeTitle = (item.title || `book-${item.id}`).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+  const name = match ? match[2]! : `${safeTitle}.${item.format || 'epub'}`;
+  const path = item.cloudDrivePath || `/Readest/books/${sourceHash}/${name}`;
+  return {
+    sourceHash,
+    path,
+    name,
+    title: item.title || name.replace(/\.(epub|pdf)$/i, ''),
+    author: item.author || '',
+    coverPath: `/Readest/books/${sourceHash}/cover.png`,
+    indexReady: item.indexReady,
+    ...(item.hasProgress !== undefined ? { hasProgress: item.hasProgress } : {}),
+    bookId: item.id,
+    ...(item.categoryId !== undefined ? { categoryId: item.categoryId } : {}),
+  };
+};
+
+export const loadBackendCloudBooksPage = async (
+  options: ListReadingAssistantBooksOptions,
+): Promise<{ books: CloudShelfBook[]; hasNext: boolean }> => {
+  if (!getReadingAssistantSession()) return { books: [], hasNext: false };
+  const result = await listReadingAssistantBooks(options);
+  return {
+    books: result.books.map(remoteBookToCloudShelfBook),
+    hasNext: result.hasNext,
+  };
+};
+
+export const loadBackendRecentCloudBooks = async (limit = 10): Promise<CloudShelfBook[]> => {
+  if (!getReadingAssistantSession()) return [];
+  const books = await listRecentReadingAssistantBooks(limit);
+  return books.map(remoteBookToCloudShelfBook);
+};
+
 const listBackendCloudBooks = async (): Promise<CloudShelfBook[]> => {
   if (!getReadingAssistantSession()) return [];
   const books: CloudShelfBook[] = [];
   for (let page = 0; page < 20; page += 1) {
     const result = await listReadingAssistantBooks(page);
-    for (const item of result.books) {
-      const match = item.cloudDrivePath ? CLOUD_EPUB_PATH_RE.exec(item.cloudDrivePath) : null;
-      const sourceHash = match ? match[1]! : String(item.id).padStart(32, '0');
-      const safeTitle = (item.title || `book-${item.id}`).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
-      const name = match ? match[2]! : `${safeTitle}.${item.format || 'epub'}`;
-      const path = item.cloudDrivePath || `/Readest/books/${sourceHash}/${name}`;
-      books.push({
-        sourceHash,
-        path,
-        name,
-        title: item.title || name.replace(/\.(epub|pdf)$/i, ''),
-        author: item.author || '',
-        coverPath: `/Readest/books/${sourceHash}/cover.png`,
-        indexReady: item.indexReady,
-        ...(item.hasProgress !== undefined ? { hasProgress: item.hasProgress } : {}),
-        bookId: item.id,
-      });
-    }
+    books.push(...result.books.map(remoteBookToCloudShelfBook));
     if (!result.hasNext) break;
   }
   return books;

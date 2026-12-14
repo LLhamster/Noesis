@@ -27,19 +27,29 @@ public class CloudBookImportService {
     private final BooksRepository books;
     private final CloudBookImportRepository imports;
     private final BookIndexProducer bookIndexProducer;
+    private final BookCategoryManagementService categoryManagementService;
 
     public CloudBookImportService(BooksRepository books, CloudBookImportRepository imports) {
-        this(books, imports, null);
+        this(books, imports, null, null);
+    }
+
+    public CloudBookImportService(
+            BooksRepository books,
+            CloudBookImportRepository imports,
+            BookIndexProducer bookIndexProducer) {
+        this(books, imports, bookIndexProducer, null);
     }
 
     @Autowired
     public CloudBookImportService(
             BooksRepository books,
             CloudBookImportRepository imports,
-            BookIndexProducer bookIndexProducer) {
+            BookIndexProducer bookIndexProducer,
+            BookCategoryManagementService categoryManagementService) {
         this.books = books;
         this.imports = imports;
         this.bookIndexProducer = bookIndexProducer;
+        this.categoryManagementService = categoryManagementService;
     }
 
     public Decision prepare(Long userId, UUID requestId, String title, String author, String sha256) {
@@ -122,8 +132,12 @@ public class CloudBookImportService {
         LocalDateTime now = LocalDateTime.now();
         book.setCreatedAt(now);
         book.setUpdatedAt(now);
-        Long bookId = books.saveAndFlush(book).getId();
+        Books savedBook = books.saveAndFlush(book);
+        Long bookId = savedBook.getId();
         reservation.complete(bookId);
+        if (categoryManagementService != null) {
+            categoryManagementService.assignNewBookToOtherAndMaybeClassifyAsync(savedBook);
+        }
         if (bookIndexProducer != null) {
             bookIndexProducer.sendRagIndexMessage(bookId);
         }

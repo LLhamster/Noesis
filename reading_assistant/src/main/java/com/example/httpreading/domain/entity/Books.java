@@ -84,6 +84,12 @@ public class Books {
     @Column(name = "domain_updated_at")
     private LocalDateTime domainUpdatedAt;
 
+    @Column(name = "category_id")
+    private Long categoryId;
+
+    @Column(name = "category_source", length = 16)
+    private String categorySource;
+
     public Long getId(){
         return this.id;
     }
@@ -227,5 +233,21 @@ public class Books {
 
     public void setDomainUpdatedAt(LocalDateTime domainUpdatedAt) {
         this.domainUpdatedAt = domainUpdatedAt;
+    }
+
+    public Long getCategoryId() {
+        return categoryId;
+    }
+
+    public void setCategoryId(Long categoryId) {
+        this.categoryId = categoryId;
+    }
+
+    public String getCategorySource() {
+        return categorySource;
+    }
+
+    public void setCategorySource(String categorySource) {
+        this.categorySource = categorySource;
     }
 }

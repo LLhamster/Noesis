@@ -23,6 +23,32 @@ export interface RemoteBook {
   cloudDrivePath?: string;
   indexReady?: boolean;
   hasProgress?: boolean;
+  categoryId?: number | null;
+}
+
+export interface RemoteCategory {
+  id: number;
+  name: string;
+  icon: string;
+  sortOrder: number;
+  systemDefault: boolean;
+  bookCount: number;
+}
+
+export interface ClassifyOtherResult {
+  totalCandidates: number;
+  classifiedCount: number;
+  movedCount: number;
+  failedCount: number;
+}
+
+export interface ListReadingAssistantBooksOptions {
+  page?: number;
+  pageSize?: number;
+  categoryId?: number;
+  query?: string;
+  sortBy?: 'updatedAt' | 'title';
+  order?: 'asc' | 'desc';
 }
 
 export interface RemoteBookPage {
@@ -138,11 +164,13 @@ const request = async (
   path: string,
   body?: object,
   signal?: AbortSignal,
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
 ): Promise<Response> => {
   const session = getReadingAssistantSession();
   if (!session) throw new ReadingAssistantError('Please sign in again', 401);
+  const resolvedMethod = method ?? (body ? 'POST' : 'GET');
   const response = await getFetch()(`${session.serverUrl}${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: resolvedMethod,
     body: body ? JSON.stringify(body) : undefined,
     signal,
     headers: {
@@ -160,8 +188,67 @@ const request = async (
   return response;
 };
 
-export const listReadingAssistantBooks = async (page: number): Promise<RemoteBookPage> => {
-  const response = await request(`/api/client/books?page=${page}`);
+const parseRemoteBook = (book: unknown): RemoteBook => {
+  if (
+    !isRecord(book) ||
+    typeof book['id'] !== 'number' ||
+    typeof book['title'] !== 'string' ||
+    (book['author'] !== null && typeof book['author'] !== 'string') ||
+    (book['format'] !== 'epub' && book['format'] !== 'pdf')
+  ) {
+    throw new ReadingAssistantError('The server returned an invalid book list');
+  }
+  return {
+    id: book['id'],
+    title: book['title'],
+    author: book['author'],
+    format: book['format'],
+    indexReady: book['indexReady'] === true,
+    ...(typeof book['hasProgress'] === 'boolean' ? { hasProgress: book['hasProgress'] } : {}),
+    ...(typeof book['cloudDrivePath'] === 'string'
+      ? { cloudDrivePath: book['cloudDrivePath'] }
+      : {}),
+    ...(typeof book['categoryId'] === 'number'
+      ? { categoryId: book['categoryId'] }
+      : book['categoryId'] === null
+        ? { categoryId: null }
+        : {}),
+  };
+};
+
+const parseRemoteCategory = (item: unknown): RemoteCategory => {
+  if (
+    !isRecord(item) ||
+    typeof item['id'] !== 'number' ||
+    typeof item['name'] !== 'string' ||
+    typeof item['icon'] !== 'string'
+  ) {
+    throw new ReadingAssistantError('The server returned an invalid category list');
+  }
+  return {
+    id: item['id'],
+    name: item['name'],
+    icon: item['icon'],
+    sortOrder: typeof item['sortOrder'] === 'number' ? item['sortOrder'] : 100,
+    systemDefault: item['systemDefault'] === true,
+    bookCount: typeof item['bookCount'] === 'number' ? item['bookCount'] : 0,
+  };
+};
+
+export const listReadingAssistantBooks = async (
+  pageOrOptions: number | ListReadingAssistantBooksOptions,
+): Promise<RemoteBookPage> => {
+  const options: ListReadingAssistantBooksOptions =
+    typeof pageOrOptions === 'number' ? { page: pageOrOptions } : pageOrOptions;
+  const params = new URLSearchParams();
+  params.set('page', String(options.page ?? 0));
+  if (options.pageSize !== undefined) params.set('pageSize', String(options.pageSize));
+  if (options.categoryId !== undefined) params.set('categoryId', String(options.categoryId));
+  if (options.query && options.query.trim()) params.set('query', options.query.trim());
+  if (options.sortBy) params.set('sortBy', options.sortBy);
+  if (options.order) params.set('order', options.order);
+
+  const response = await request(`/api/client/books?${params.toString()}`);
   const envelope: unknown = await response.json();
   if (!isRecord(envelope) || envelope['code'] !== 0 || !isRecord(envelope['data'])) {
     throw new ReadingAssistantError('The server returned an invalid book list');
@@ -170,29 +257,87 @@ export const listReadingAssistantBooks = async (page: number): Promise<RemoteBoo
   if (!Array.isArray(data['books']) || typeof data['hasNext'] !== 'boolean') {
     throw new ReadingAssistantError('The server returned an invalid book list');
   }
-  const books: RemoteBook[] = data['books'].map((book: unknown) => {
-    if (
-      !isRecord(book) ||
-      typeof book['id'] !== 'number' ||
-      typeof book['title'] !== 'string' ||
-      (book['author'] !== null && typeof book['author'] !== 'string') ||
-      (book['format'] !== 'epub' && book['format'] !== 'pdf')
-    ) {
-      throw new ReadingAssistantError('The server returned an invalid book list');
-    }
-    return {
-      id: book['id'],
-      title: book['title'],
-      author: book['author'],
-      format: book['format'],
-      indexReady: book['indexReady'] === true,
-      ...(typeof book['hasProgress'] === 'boolean' ? { hasProgress: book['hasProgress'] } : {}),
-      ...(typeof book['cloudDrivePath'] === 'string'
-        ? { cloudDrivePath: book['cloudDrivePath'] }
-        : {}),
-    };
-  });
-  return { books, hasNext: data['hasNext'] };
+  return {
+    books: data['books'].map(parseRemoteBook),
+    hasNext: data['hasNext'],
+  };
+};
+
+export const listRecentReadingAssistantBooks = async (limit = 10): Promise<RemoteBook[]> => {
+  const response = await request(`/api/client/books/recent?limit=${limit}`);
+  const envelope: unknown = await response.json();
+  if (!isRecord(envelope) || envelope['code'] !== 0 || !isRecord(envelope['data'])) {
+    throw new ReadingAssistantError('The server returned an invalid book list');
+  }
+  const books = envelope['data']['books'];
+  if (!Array.isArray(books)) {
+    throw new ReadingAssistantError('The server returned an invalid book list');
+  }
+  return books.map(parseRemoteBook);
+};
+
+export const listReadingAssistantCategories = async (): Promise<RemoteCategory[]> => {
+  const response = await request('/api/client/categories');
+  const envelope: unknown = await response.json();
+  if (!isRecord(envelope) || envelope['code'] !== 0 || !isRecord(envelope['data'])) {
+    throw new ReadingAssistantError('The server returned an invalid category list');
+  }
+  const categories = envelope['data']['categories'];
+  if (!Array.isArray(categories)) {
+    throw new ReadingAssistantError('The server returned an invalid category list');
+  }
+  return categories.map(parseRemoteCategory);
+};
+
+export const createReadingAssistantCategory = async (input: {
+  name: string;
+  icon?: string;
+  sortOrder?: number;
+}): Promise<RemoteCategory> => {
+  const response = await request('/api/client/categories', input, undefined, 'POST');
+  const envelope: unknown = await response.json();
+  if (!isRecord(envelope) || envelope['code'] !== 0) {
+    throw new ReadingAssistantError('Could not create category');
+  }
+  return parseRemoteCategory(envelope['data']);
+};
+
+export const updateReadingAssistantCategory = async (
+  categoryId: number,
+  input: { name?: string; icon?: string; sortOrder?: number },
+): Promise<RemoteCategory> => {
+  const response = await request(`/api/client/categories/${categoryId}`, input, undefined, 'PUT');
+  const envelope: unknown = await response.json();
+  if (!isRecord(envelope) || envelope['code'] !== 0) {
+    throw new ReadingAssistantError('Could not update category');
+  }
+  return parseRemoteCategory(envelope['data']);
+};
+
+export const deleteReadingAssistantCategory = async (categoryId: number): Promise<void> => {
+  await request(`/api/client/categories/${categoryId}`, undefined, undefined, 'DELETE');
+};
+
+export const classifyOtherReadingAssistantBooks = async (): Promise<ClassifyOtherResult> => {
+  const response = await request('/api/client/categories/classify-other', {}, undefined, 'POST');
+  const envelope: unknown = await response.json();
+  if (!isRecord(envelope) || envelope['code'] !== 0 || !isRecord(envelope['data'])) {
+    throw new ReadingAssistantError('Could not classify books');
+  }
+  const data = envelope['data'];
+  return {
+    totalCandidates: typeof data['totalCandidates'] === 'number' ? data['totalCandidates'] : 0,
+    classifiedCount: typeof data['classifiedCount'] === 'number' ? data['classifiedCount'] : 0,
+    movedCount: typeof data['movedCount'] === 'number' ? data['movedCount'] : 0,
+    failedCount: typeof data['failedCount'] === 'number' ? data['failedCount'] : 0,
+  };
+};
+
+export const updateReadingAssistantBookCategory = async (
+  bookId: number,
+  categoryId: number,
+): Promise<void> => {
+  await request(`/api/client/books/${bookId}/category`, { categoryId }, undefined, 'PATCH');
 };
 
 export const syncBackendCloudCatalog = async (): Promise<void> => {

@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MdOutlineCloud, MdOutlineLibraryBooks, MdRefresh } from 'react-icons/md';
+import { MdArrowBack, MdOutlineCloud, MdOutlineLibraryBooks, MdRefresh } from 'react-icons/md';
 import { useAuth } from '@/context/AuthContext';
 import { getReadingAssistantSession } from '@/services/readingAssistant/client';
-import type { BookStorageTarget } from '@/services/readingAssistant/library';
+import {
+  classifyOtherReadingAssistantBooks,
+  createReadingAssistantCategory,
+  deleteReadingAssistantCategory,
+  listReadingAssistantCategories,
+  updateReadingAssistantBookCategory,
+  updateReadingAssistantCategory,
+  type BookStorageTarget,
+  type RemoteCategory,
+} from '@/services/readingAssistant/library';
 import type { Book } from '@/types/book';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
@@ -12,6 +21,8 @@ import { navigateToReader } from '@/utils/nav';
 import ReadingAssistantBookSync from '@/components/settings/integrations/ReadingAssistantBookSync';
 import {
   getCachedCloudBookshelf,
+  loadBackendCloudBooksPage,
+  loadBackendRecentCloudBooks,
   loadCloudBookshelf,
   openCloudBookOnline,
   type CloudShelfBook,
@@ -21,10 +32,12 @@ import {
   hasMeaningfulReadingProgress,
 } from '@/services/cloudBooksCache';
 import CloudBookCard from './CloudBookCard';
+import CloudCategoryView, { getCategoryIcon } from './CloudCategoryView';
 
 type CloudFilter = 'all' | 'reading' | 'unread';
 type CloudSort = 'recent' | 'title';
 const VISIBLE_BATCH = 24;
+const BACKEND_PAGE_SIZE = 24;
 
 const collectReadingHashes = (books: CloudShelfBook[], library: Book[]): Set<string> => {
   const hashes = getCloudReadingHashes();
@@ -57,7 +70,9 @@ export default function LibraryBookSources({
   const hasCloudAccess = isAdmin ? !!getReadingAssistantSession() : !!account;
   const library = useLibraryStore((state) => state.library);
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
-  const [books, setBooks] = useState<CloudShelfBook[]>(() => getCachedCloudBookshelf() ?? []);
+  const [books, setBooks] = useState<CloudShelfBook[]>(() =>
+    isAdmin ? [] : (getCachedCloudBookshelf() ?? []),
+  );
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [opening, setOpening] = useState('');
@@ -65,7 +80,22 @@ export default function LibraryBookSources({
   const [filter, setFilter] = useState<CloudFilter>('all');
   const [sort, setSort] = useState<CloudSort>('recent');
   const [visibleCount, setVisibleCount] = useState(VISIBLE_BATCH);
+
+  // Admin categorized cloud bookshelf state
+  const [categories, setCategories] = useState<RemoteCategory[]>([]);
+  const [recentBooks, setRecentBooks] = useState<CloudShelfBook[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [classifying, setClassifying] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<RemoteCategory | null>(null);
+  const [pagedBooks, setPagedBooks] = useState<CloudShelfBook[]>([]);
+  const [pagedLoading, setPagedLoading] = useState(false);
+  const [pagedHasNext, setPagedHasNext] = useState(false);
+  const [pagedPage, setPagedPage] = useState(0);
+  const [debouncedQuery, setDebouncedQuery] = useState(query.trim());
+
   const openAbortRef = useRef<AbortController | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const pagedRequestIdRef = useRef(0);
   const readingHashes = useMemo(() => collectReadingHashes(books, library), [books, library]);
 
   const cancelOpening = useCallback(() => {
@@ -79,6 +109,11 @@ export default function LibraryBookSources({
   useEffect(() => () => openAbortRef.current?.abort(), []);
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
@@ -87,13 +122,49 @@ export default function LibraryBookSources({
       window.removeEventListener('offline', update);
     };
   }, []);
+
+  const loadAdminOverview = useCallback(async () => {
+    if (!isAdmin || source !== 'gdrive' || !hasCloudAccess || !online) return;
+    setCategoriesLoading(true);
+    setMessage('');
+    try {
+      const [cats, recent] = await Promise.all([
+        listReadingAssistantCategories(),
+        loadBackendRecentCloudBooks(12),
+      ]);
+      setCategories(cats);
+      setRecentBooks(recent);
+      setSelectedCategory((prev) =>
+        prev ? (cats.find((cat) => cat.id === prev.id) ?? null) : null,
+      );
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : 'Could not load cloud categories.');
+    } finally {
+      setCategoriesLoading(false);
+    }
+  }, [isAdmin, source, hasCloudAccess, online]);
+
+  // Initial load for admin (categories + recent only) vs non-admin (personal Google Drive)
   useEffect(() => {
     let active = true;
     setMessage('');
     if (source !== 'gdrive' || !hasCloudAccess || !online) {
-      if (!hasCloudAccess || !online) setBooks([]);
+      if (!hasCloudAccess || !online) {
+        setBooks([]);
+        setCategories([]);
+        setRecentBooks([]);
+        setSelectedCategory(null);
+        setPagedBooks([]);
+      }
       setLoading(false);
+      setCategoriesLoading(false);
       return;
+    }
+    if (isAdmin) {
+      void loadAdminOverview();
+      return () => {
+        active = false;
+      };
     }
     const cached = getCachedCloudBookshelf();
     setBooks(cached ?? []);
@@ -118,9 +189,91 @@ export default function LibraryBookSources({
     return () => {
       active = false;
     };
-  }, [source, hasCloudAccess, online]);
+  }, [source, hasCloudAccess, online, isAdmin, loadAdminOverview]);
+
+  const isAdminBookListView =
+    isAdmin && source === 'gdrive' && (selectedCategory !== null || debouncedQuery.length > 0);
+
+  const fetchAdminBooksPage = useCallback(
+    async (targetPage: number, append: boolean) => {
+      if (!isAdmin || source !== 'gdrive' || !hasCloudAccess || !online) return;
+      const requestId = ++pagedRequestIdRef.current;
+      setPagedLoading(true);
+      setMessage('');
+      try {
+        const result = await loadBackendCloudBooksPage({
+          page: targetPage,
+          pageSize: BACKEND_PAGE_SIZE,
+          categoryId: debouncedQuery ? undefined : selectedCategory?.id,
+          query: debouncedQuery || undefined,
+          sortBy: sort === 'title' ? 'title' : 'updatedAt',
+          order: sort === 'title' ? 'asc' : 'desc',
+        });
+        if (requestId !== pagedRequestIdRef.current) return;
+        setPagedBooks((prev) => {
+          if (!append) return result.books;
+          const seen = new Set(prev.map((item) => item.path));
+          const merged = [...prev];
+          for (const item of result.books) {
+            if (!seen.has(item.path)) {
+              seen.add(item.path);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+        setPagedHasNext(result.hasNext);
+        setPagedPage(targetPage);
+      } catch (error: unknown) {
+        if (requestId !== pagedRequestIdRef.current) return;
+        setMessage(error instanceof Error ? error.message : 'Could not load the cloud bookshelf.');
+      } finally {
+        if (requestId === pagedRequestIdRef.current) {
+          setPagedLoading(false);
+        }
+      }
+    },
+    [isAdmin, source, hasCloudAccess, online, debouncedQuery, selectedCategory?.id, sort],
+  );
+
+  // Fetch page 0 when entering a category, changing sort, or searching
+  useEffect(() => {
+    if (!isAdminBookListView) {
+      setPagedBooks([]);
+      setPagedHasNext(false);
+      setPagedPage(0);
+      return;
+    }
+    void fetchAdminBooksPage(0, false);
+  }, [isAdminBookListView, fetchAdminBooksPage]);
+
+  // Infinite scroll sentinel for admin category/search view
+  useEffect(() => {
+    if (!isAdminBookListView || !pagedHasNext || pagedLoading) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          void fetchAdminBooksPage(pagedPage + 1, true);
+        }
+      },
+      { rootMargin: '240px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isAdminBookListView, pagedHasNext, pagedLoading, pagedPage, fetchAdminBooksPage]);
+
   const refresh = useCallback(async () => {
-    if (source !== 'gdrive' || !hasCloudAccess || !online || loading) return;
+    if (source !== 'gdrive' || !hasCloudAccess || !online || loading || categoriesLoading) return;
+    if (isAdmin) {
+      await loadAdminOverview();
+      if (isAdminBookListView) {
+        await fetchAdminBooksPage(0, false);
+      }
+      return;
+    }
     setLoading(true);
     setMessage('');
     try {
@@ -130,12 +283,30 @@ export default function LibraryBookSources({
     } finally {
       setLoading(false);
     }
-  }, [source, hasCloudAccess, online, loading]);
+  }, [
+    source,
+    hasCloudAccess,
+    online,
+    loading,
+    categoriesLoading,
+    isAdmin,
+    loadAdminOverview,
+    isAdminBookListView,
+    fetchAdminBooksPage,
+  ]);
+
   const completed = useCallback(async () => {
-    if (source === 'gdrive') {
-      setBooks(await loadCloudBookshelf(true, setBooks));
+    if (source !== 'gdrive') return;
+    if (isAdmin) {
+      await loadAdminOverview();
+      if (isAdminBookListView) {
+        await fetchAdminBooksPage(0, false);
+      }
+      return;
     }
-  }, [source]);
+    setBooks(await loadCloudBookshelf(true, setBooks));
+  }, [source, isAdmin, loadAdminOverview, isAdminBookListView, fetchAdminBooksPage]);
+
   const open = async (book: CloudShelfBook) => {
     if (opening) return;
     const controller = new AbortController();
@@ -158,6 +329,74 @@ export default function LibraryBookSources({
       }
     }
   };
+
+  const handleClassifyOther = useCallback(async () => {
+    if (classifying) return;
+    setClassifying(true);
+    setMessage('');
+    try {
+      const result = await classifyOtherReadingAssistantBooks();
+      if (result.totalCandidates === 0) {
+        setMessage('「其他」分类下暂无待归类的书籍。');
+      } else {
+        setMessage(
+          `AI 分类完成：处理 ${result.classifiedCount} 本，移出「其他」${result.movedCount} 本${result.failedCount > 0 ? `，失败 ${result.failedCount} 本` : ''}。`,
+        );
+      }
+      await loadAdminOverview();
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : 'AI classification failed.');
+    } finally {
+      setClassifying(false);
+    }
+  }, [classifying, loadAdminOverview]);
+
+  const handleCreateCategory = useCallback(
+    async (input: { name: string; icon: string }) => {
+      await createReadingAssistantCategory(input);
+      await loadAdminOverview();
+    },
+    [loadAdminOverview],
+  );
+
+  const handleUpdateCategory = useCallback(
+    async (categoryId: number, input: { name: string; icon: string }) => {
+      await updateReadingAssistantCategory(categoryId, input);
+      await loadAdminOverview();
+    },
+    [loadAdminOverview],
+  );
+
+  const handleDeleteCategory = useCallback(
+    async (categoryId: number) => {
+      await deleteReadingAssistantCategory(categoryId);
+      await loadAdminOverview();
+    },
+    [loadAdminOverview],
+  );
+
+  const handleMoveBookCategory = useCallback(
+    async (book: CloudShelfBook, nextCategoryId: number) => {
+      if (!book.bookId) return;
+      try {
+        await updateReadingAssistantBookCategory(book.bookId, nextCategoryId);
+        if (selectedCategory && !debouncedQuery && nextCategoryId !== selectedCategory.id) {
+          setPagedBooks((prev) => prev.filter((item) => item.bookId !== book.bookId));
+        } else {
+          setPagedBooks((prev) =>
+            prev.map((item) =>
+              item.bookId === book.bookId ? { ...item, categoryId: nextCategoryId } : item,
+            ),
+          );
+        }
+        void loadAdminOverview();
+      } catch (error: unknown) {
+        setMessage(error instanceof Error ? error.message : 'Could not update book category.');
+      }
+    },
+    [selectedCategory, debouncedQuery, loadAdminOverview],
+  );
+
   const filteredBooks = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = books.filter((book) => {
@@ -173,6 +412,8 @@ export default function LibraryBookSources({
   }, [books, query, filter, sort, readingHashes]);
   const visibleBooks = filteredBooks.slice(0, visibleCount);
   const hasMore = filteredBooks.length > visibleBooks.length;
+  const isBusyLoading = loading || categoriesLoading || pagedLoading;
+
   return (
     <>
       <section className='flex shrink-0 items-center justify-between px-6 py-2 sm:px-8'>
@@ -194,13 +435,13 @@ export default function LibraryBookSources({
               type='button'
               aria-label={_('Refresh cloud bookshelf')}
               title={_('Refresh cloud bookshelf')}
-              disabled={loading || syncing || !!opening}
+              disabled={isBusyLoading || syncing || !!opening}
               onClick={() => void refresh()}
               className='eink-bordered hover:bg-base-300 flex h-10 w-10 items-center justify-center rounded-full disabled:opacity-40'
             >
               <MdRefresh
                 aria-hidden='true'
-                className={`h-5 w-5 ${loading ? 'animate-spin eink:animate-none' : ''}`}
+                className={`h-5 w-5 ${isBusyLoading ? 'animate-spin eink:animate-none' : ''}`}
               />
             </button>
           )}
@@ -233,6 +474,106 @@ export default function LibraryBookSources({
             <p className='text-base-content/60 p-2 text-sm'>
               {_('Connect to Google Drive to read cloud books.')}
             </p>
+          ) : isAdmin ? (
+            isAdminBookListView ? (
+              <div className='mx-auto max-w-6xl'>
+                <div className='border-base-300 mb-3 flex items-center justify-between border-b px-1 py-2'>
+                  <div className='flex items-center gap-2'>
+                    {!debouncedQuery && selectedCategory && (
+                      <button
+                        type='button'
+                        onClick={() => setSelectedCategory(null)}
+                        className='btn btn-ghost btn-xs eink-bordered border-base-300/80 gap-1 rounded-full border px-2.5'
+                      >
+                        <MdArrowBack className='h-3.5 w-3.5' aria-hidden='true' />
+                        返回分类
+                      </button>
+                    )}
+                    {debouncedQuery ? (
+                      <span className='text-sm font-semibold'>
+                        搜索结果：{debouncedQuery}
+                      </span>
+                    ) : (
+                      selectedCategory && (
+                        <span className='flex items-center gap-1.5 text-sm font-semibold'>
+                          {(() => {
+                            const Icon = getCategoryIcon(selectedCategory.icon);
+                            return <Icon className='h-4 w-4' aria-hidden='true' />;
+                          })()}
+                          {selectedCategory.name}
+                          <span className='text-base-content/50 text-xs font-normal tabular-nums'>
+                            ({selectedCategory.bookCount} 本)
+                          </span>
+                        </span>
+                      )
+                    )}
+                  </div>
+                  <button
+                    type='button'
+                    onClick={() => setSort((current) => (current === 'recent' ? 'title' : 'recent'))}
+                    className='text-base-content/60 hover:text-base-content rounded-md px-2 py-1 text-xs transition-colors duration-150'
+                  >
+                    {sort === 'recent' ? '按最近' : '按书名'}
+                  </button>
+                </div>
+
+                {pagedLoading && pagedBooks.length === 0 ? (
+                  <div
+                    role='status'
+                    aria-label={_('Loading cloud books...')}
+                    className='grid grid-cols-3 gap-x-2 gap-y-4 pt-2 sm:grid-cols-4 sm:gap-x-3 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8'
+                  >
+                    {Array.from({ length: 8 }, (_, i) => (
+                      <div key={i} className='eink-bordered bg-base-300/50 aspect-[2/3] rounded-md' />
+                    ))}
+                  </div>
+                ) : pagedBooks.length === 0 ? (
+                  <p className='text-base-content/60 px-2 py-6 text-sm'>
+                    {_('No matching books in this view.')}
+                  </p>
+                ) : (
+                  <div className='grid grid-cols-3 items-start gap-x-2 gap-y-4 sm:grid-cols-4 sm:gap-x-3 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8'>
+                    {pagedBooks.map((book) => (
+                      <CloudBookCard
+                        key={book.path}
+                        source={book}
+                        loading={opening === book.path}
+                        disabled={!!opening || syncing}
+                        onOpen={() => void open(book)}
+                        categories={categories}
+                        onMoveCategory={(nextCatId) => void handleMoveBookCategory(book, nextCatId)}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {pagedHasNext && <div ref={sentinelRef} className='h-8 w-full' aria-hidden='true' />}
+                {pagedLoading && pagedBooks.length > 0 && (
+                  <p
+                    role='status'
+                    aria-label={_('Loading more books...')}
+                    className='text-base-content/60 px-2 py-4 text-center text-xs'
+                  >
+                    {_('Loading more books...')}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <CloudCategoryView
+                categories={categories}
+                recentBooks={recentBooks}
+                loading={categoriesLoading}
+                classifying={classifying}
+                opening={opening}
+                disabled={!!opening || syncing}
+                onSelectCategory={(cat) => setSelectedCategory(cat)}
+                onOpenRecentBook={(book) => void open(book)}
+                onClassifyOther={handleClassifyOther}
+                onCreateCategory={handleCreateCategory}
+                onUpdateCategory={handleUpdateCategory}
+                onDeleteCategory={handleDeleteCategory}
+              />
+            )
           ) : loading && books.length === 0 ? (
             <div
               role='status'

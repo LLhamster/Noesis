@@ -44,6 +44,7 @@ public class BooksAdminService {
     private final BookDeletionService bookDeletionService;
     private final GoogleDriveClient googleDriveClient;
     private final BookCoverService bookCoverService;
+    private final BookCategoryManagementService categoryManagementService;
 
     public BooksAdminService(BooksRepository booksRepository,
                              ChaptersRepository chaptersRepository,
@@ -52,7 +53,20 @@ public class BooksAdminService {
                              DocumentParseService documentParseService,
                              BookDeletionService bookDeletionService) {
         this(booksRepository, chaptersRepository, bookIndexProducer,
-             documentStorageService, documentParseService, bookDeletionService, null, null);
+             documentStorageService, documentParseService, bookDeletionService, null, null, null);
+    }
+
+    public BooksAdminService(BooksRepository booksRepository,
+                             ChaptersRepository chaptersRepository,
+                             BookIndexProducer bookIndexProducer,
+                             DocumentStorageService documentStorageService,
+                             DocumentParseService documentParseService,
+                             BookDeletionService bookDeletionService,
+                             GoogleDriveClient googleDriveClient,
+                             BookCoverService bookCoverService) {
+        this(booksRepository, chaptersRepository, bookIndexProducer,
+             documentStorageService, documentParseService, bookDeletionService,
+             googleDriveClient, bookCoverService, null);
     }
 
     @Autowired
@@ -63,7 +77,8 @@ public class BooksAdminService {
                              DocumentParseService documentParseService,
                              BookDeletionService bookDeletionService,
                              GoogleDriveClient googleDriveClient,
-                             BookCoverService bookCoverService) {
+                             BookCoverService bookCoverService,
+                             BookCategoryManagementService categoryManagementService) {
         this.booksRepository = booksRepository;
         this.chaptersRepository = chaptersRepository;
         this.bookIndexProducer = bookIndexProducer;
@@ -72,6 +87,7 @@ public class BooksAdminService {
         this.bookDeletionService = bookDeletionService;
         this.googleDriveClient = googleDriveClient;
         this.bookCoverService = bookCoverService;
+        this.categoryManagementService = categoryManagementService;
     }
 
     /** 新增书籍（写入 MySQL，然后发 MQ 消息异步同步 ES） */
@@ -129,10 +145,11 @@ public class BooksAdminService {
 
             ParsedBook parsedBook = documentParseService.parse(
                 documentStorageService.resolveRelativePath(sourcePath),
-                req.getTitle(),
+                saved.getTitle(),
                 req.getAuthor(),
                 saved.getId());
-            if (req.getTitle() == null || req.getTitle().isBlank()) {
+            if ((req.getTitle() == null || req.getTitle().isBlank())
+                    && parsedBook.title() != null && !parsedBook.title().isBlank()) {
                 saved.setTitle(parsedBook.title());
             }
             if (req.getAuthor() == null || req.getAuthor().isBlank()) {
@@ -147,6 +164,9 @@ public class BooksAdminService {
             saved = booksRepository.save(saved);
             if (bookCoverService != null) {
                 bookCoverService.extractAndPersist(saved);
+            }
+            if (categoryManagementService != null) {
+                categoryManagementService.assignNewBookToOtherAndMaybeClassifyAsync(saved);
             }
 
             bookIndexProducer.sendRagIndexMessage(saved.getId());
