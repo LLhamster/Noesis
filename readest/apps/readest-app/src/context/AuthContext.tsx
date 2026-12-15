@@ -12,8 +12,9 @@ import {
 import type { User } from '@supabase/supabase-js';
 import posthog from 'posthog-js';
 import {
-  clearReadingAssistantSession,
   getReadingAssistantSession,
+  logoutReadingAssistant,
+  READING_ASSISTANT_SESSION_EVENT,
   validateReadingAssistantSession,
   type ReadingAssistantRole,
   type ReadingAssistantSession,
@@ -58,69 +59,81 @@ export const sessionToAuthUser = (session: ReadingAssistantSession): AuthUser =>
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [token, setToken] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
-    const raSession = getReadingAssistantSession();
-    if (raSession) return raSession.token;
-    return localStorage.getItem('token');
+    return getReadingAssistantSession()?.token ?? null;
   });
 
   const [user, setUser] = useState<AuthUser | null>(() => {
     if (typeof window === 'undefined') return null;
     const raSession = getReadingAssistantSession();
-    if (raSession) return sessionToAuthUser(raSession);
-    const userJson = localStorage.getItem('user');
-    try {
-      return userJson ? (JSON.parse(userJson) as AuthUser) : null;
-    } catch {
-      return null;
-    }
+    return raSession ? sessionToAuthUser(raSession) : null;
   });
 
   const applySession = useCallback((session: ReadingAssistantSession | null) => {
     if (session) {
       const mappedUser = sessionToAuthUser(session);
-      localStorage.setItem('token', session.token);
-      localStorage.setItem('user', JSON.stringify(mappedUser));
       posthog.identify(mappedUser.id);
       setToken(session.token);
       setUser(mappedUser);
     } else {
-      localStorage.removeItem('token');
-      localStorage.removeItem('refresh_token');
-      localStorage.removeItem('user');
       setToken(null);
       setUser(null);
     }
   }, []);
 
   useEffect(() => {
+    const handleSessionEvent = (event: Event) => {
+      const detail = (event as CustomEvent<ReadingAssistantSession | null>).detail ?? null;
+      applySession(detail);
+    };
+    const handleStorage = () => {
+      applySession(getReadingAssistantSession());
+    };
+    window.addEventListener(READING_ASSISTANT_SESSION_EVENT, handleSessionEvent);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(READING_ASSISTANT_SESSION_EVENT, handleSessionEvent);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, [applySession]);
+
+  useEffect(() => {
     const existing = getReadingAssistantSession();
-    if (!existing) return;
+    if (!existing) {
+      applySession(null);
+      return;
+    }
     let active = true;
-    void validateReadingAssistantSession()
-      .then((validated) => {
-        if (!active) return;
-        applySession(validated);
-      })
-      .catch(() => {
-        // Keep cached session if server is temporarily unreachable.
-      });
+    const syncSession = () => {
+      void validateReadingAssistantSession()
+        .then((validated) => {
+          if (!active) return;
+          applySession(validated);
+        })
+        .catch(() => {
+          // Keep cached session if server is temporarily unreachable.
+        });
+    };
+    syncSession();
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && getReadingAssistantSession()) {
+        syncSession();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [applySession]);
 
   const login = useCallback((newToken: string, newUser: AuthUser) => {
     setToken(newToken);
     setUser(newUser);
-    localStorage.setItem('token', newToken);
-    localStorage.setItem('user', JSON.stringify(newUser));
   }, []);
 
   const logout = useCallback(() => {
-    clearReadingAssistantSession();
-    localStorage.removeItem('token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('user');
+    void logoutReadingAssistant();
     setToken(null);
     setUser(null);
   }, []);

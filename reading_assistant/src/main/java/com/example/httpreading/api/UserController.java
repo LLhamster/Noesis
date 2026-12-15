@@ -1,10 +1,15 @@
 package com.example.httpreading.api;
 
 
+import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 
 import com.example.httpreading.domain.user.User;
 import com.example.httpreading.dto.AuthRequest;
@@ -18,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.httpreading.common.web.*;
+import com.example.httpreading.service.RefreshTokenService;
 import com.example.httpreading.service.UserService;
 
 import jakarta.validation.Valid;
@@ -30,10 +36,20 @@ public class UserController {
 
     private final UserService userService;
     private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
 
-    public UserController(UserService userService, JwtService jwtService){
+    public UserController(UserService userService, JwtService jwtService) {
+        this(userService, jwtService, null);
+    }
+
+    @Autowired
+    public UserController(
+            UserService userService,
+            JwtService jwtService,
+            RefreshTokenService refreshTokenService) {
         this.userService = userService;
         this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
     }
 
     @PostMapping("/register")
@@ -58,13 +74,63 @@ public class UserController {
 
         JwtService.IssuedToken issuedToken = jwtService.issueToken(user.getId(), user.getUsername(), user.getRole());
         log.info("用户登录成功 - userId:{}, username:{}, role:{}", user.getId(), user.getUsername(), user.getRole());
-        return CommonResponse.success(Map.of(
-                "token", issuedToken.token(),
-                "tokenType", "Bearer",
-                "expiresAt", issuedToken.expiresAt(),
-                "id", user.getId(),
-                "username", user.getUsername(),
-                "role", user.getRole().name()));
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("token", issuedToken.token());
+        payload.put("tokenType", "Bearer");
+        payload.put("expiresAt", issuedToken.expiresAt());
+        if (refreshTokenService != null) {
+            RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issue(user.getId());
+            payload.put("refreshToken", refresh.token());
+            payload.put("refreshExpiresAt", refresh.expiresAt());
+        }
+        payload.put("id", user.getId());
+        payload.put("username", user.getUsername());
+        payload.put("role", user.getRole().name());
+        return CommonResponse.success(payload);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<CommonResponse<Map<String, Object>>> refresh(
+            @RequestBody(required = false) Map<String, String> body) {
+        if (refreshTokenService == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CommonResponse.error(401, "登录已过期，请重新登录"));
+        }
+        String rawRefreshToken = body == null ? null : body.get("refreshToken");
+        Optional<RefreshTokenService.RefreshedSession> refreshedOpt =
+                refreshTokenService.verifyAndSlide(rawRefreshToken);
+        if (refreshedOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CommonResponse.error(401, "登录已过期，请重新登录"));
+        }
+        RefreshTokenService.RefreshedSession refreshed = refreshedOpt.get();
+        Optional<User> userOpt = userService.findById(refreshed.userId());
+        if (userOpt.isEmpty()) {
+            refreshTokenService.revoke(rawRefreshToken);
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(CommonResponse.error(401, "用户不存在，请重新登录"));
+        }
+        User user = userOpt.get();
+        JwtService.IssuedToken issuedToken = jwtService.issueToken(user.getId(), user.getUsername(), user.getRole());
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("token", issuedToken.token());
+        payload.put("tokenType", "Bearer");
+        payload.put("expiresAt", issuedToken.expiresAt());
+        payload.put("refreshToken", refreshed.token());
+        payload.put("refreshExpiresAt", refreshed.expiresAt());
+        payload.put("id", user.getId());
+        payload.put("username", user.getUsername());
+        payload.put("role", user.getRole().name());
+        return ResponseEntity.ok(CommonResponse.success(payload));
+    }
+
+    @PostMapping("/logout")
+    public CommonResponse<Map<String, Object>> logout(
+            @RequestBody(required = false) Map<String, String> body) {
+        if (refreshTokenService != null && body != null) {
+            refreshTokenService.revoke(body.get("refreshToken"));
+        }
+        return CommonResponse.success(Map.of("ok", true));
     }
 
     @GetMapping("/session")

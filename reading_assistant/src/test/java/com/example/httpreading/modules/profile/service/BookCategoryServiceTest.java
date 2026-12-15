@@ -16,7 +16,8 @@ class BookCategoryServiceTest {
     void explicitCategoryMustBeFixedEnum() {
         BookCategoryService service = new BookCategoryService(mock(BooksRepository.class), mock(ModelClient.class));
 
-        assertEquals("社会学", service.normalize("社会学"));
+        assertEquals("社会纪实", service.normalize("社会学"));
+        assertEquals("个人成长", service.normalize("英语"));
         assertEquals("其他", service.normalize("Java"));
     }
 
@@ -32,7 +33,7 @@ class BookCategoryServiceTest {
 
         BookCategoryService service = new BookCategoryService(booksRepository, modelClient);
 
-        assertEquals("技术", service.resolve(1L, null));
+        assertEquals("计算机与科技", service.resolve(1L, null));
     }
 
     @Test

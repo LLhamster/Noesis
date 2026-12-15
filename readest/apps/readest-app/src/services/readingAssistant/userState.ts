@@ -1,8 +1,5 @@
-import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import { isTauriAppPlatform } from '@/services/environment';
 import {
-  clearReadingAssistantSession,
-  getReadingAssistantSession,
+  fetchWithReadingAssistantAuth,
   ReadingAssistantError,
 } from './client';
 
@@ -30,27 +27,15 @@ export interface AccountReadingAnnotation {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-const getFetch = (): typeof globalThis.fetch =>
-  (isTauriAppPlatform()
-    ? tauriFetch
-    : globalThis.fetch.bind(globalThis)) as typeof globalThis.fetch;
-
 const authorizedRequest = async (path: string, init: RequestInit = {}): Promise<unknown> => {
-  const session = getReadingAssistantSession();
-  if (!session) throw new ReadingAssistantError('Please sign in again', 401);
-  const response = await getFetch()(`${session.serverUrl}${path}`, {
+  const response = await fetchWithReadingAssistantAuth(path, {
     ...init,
     headers: {
-      Authorization: `Bearer ${session.token}`,
       Accept: 'application/json',
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...(init.headers ?? {}),
     },
   });
-  if (response.status === 401) {
-    clearReadingAssistantSession();
-    throw new ReadingAssistantError('Please sign in again', 401);
-  }
   const envelope: unknown = await response.json();
   if (!isRecord(envelope) || typeof envelope['code'] !== 'number') {
     throw new ReadingAssistantError('The server returned an invalid response', response.status);

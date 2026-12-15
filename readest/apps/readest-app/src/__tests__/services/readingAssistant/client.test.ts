@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/services/environment', () => ({ isTauriAppPlatform: () => false }));
 
 import {
+  DEFAULT_READING_ASSISTANT_SERVER_URL,
+  fetchWithReadingAssistantAuth,
+  getDefaultReadingAssistantServerUrl,
   getReadingAssistantSession,
   loginReadingAssistant,
   registerReadingAssistant,
@@ -132,5 +135,58 @@ describe('Reading Assistant client session', () => {
     );
     expect(session.username).toBe('new_reader');
     expect(getReadingAssistantSession()?.token).toBe('new-user-token');
+  });
+
+  it('uses built-in Noesis server URL by default', () => {
+    expect(getDefaultReadingAssistantServerUrl()).toBe(DEFAULT_READING_ASSISTANT_SERVER_URL);
+    expect(DEFAULT_READING_ASSISTANT_SERVER_URL).toBe('http://121.40.70.158:8090');
+  });
+
+  it('silently refreshes an expired access token using the stored refresh token', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 0,
+          message: 'ok',
+          data: {
+            token: 'expired-access-token',
+            refreshToken: 'long-lived-refresh-token',
+            refreshExpiresAt: '2099-01-01T00:00:00Z',
+            id: 7,
+            username: 'reader',
+            role: 'ADMIN',
+            expiresAt: '2000-01-01T00:00:00Z',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          code: 0,
+          message: 'ok',
+          data: {
+            token: 'fresh-access-token',
+            refreshToken: 'long-lived-refresh-token',
+            refreshExpiresAt: '2099-06-01T00:00:00Z',
+            id: 7,
+            username: 'reader',
+            role: 'ADMIN',
+            expiresAt: '2099-01-01T00:00:00Z',
+          },
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ code: 0, message: 'ok', data: { ok: true } }));
+
+    await loginReadingAssistant(DEFAULT_READING_ASSISTANT_SERVER_URL, 'reader', 'secret');
+    expect(getReadingAssistantSession()?.refreshToken).toBe('long-lived-refresh-token');
+
+    const response = await fetchWithReadingAssistantAuth('/api/client/categories');
+    expect(response.ok).toBe(true);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      `${DEFAULT_READING_ASSISTANT_SERVER_URL}/api/auth/refresh`,
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(getReadingAssistantSession()?.token).toBe('fresh-access-token');
   });
 });

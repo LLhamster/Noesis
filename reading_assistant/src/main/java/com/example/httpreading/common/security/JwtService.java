@@ -24,7 +24,7 @@ public class JwtService {
 
     public JwtService(
             @Value("${security.jwt.secret:change-me-change-me-change-me-change-me}") String secret,
-            @Value("${security.jwt.ttlSeconds:86400}") long ttlSeconds) {
+            @Value("${security.jwt.ttlSeconds:604800}") long ttlSeconds) {
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.ttlSeconds = ttlSeconds;
     }

@@ -97,11 +97,6 @@ const ProfilePage = () => {
                       {isAdmin ? _('Admin') : _('User')}
                     </span>
                   </div>
-                  {raSession?.serverUrl && (
-                    <p className='text-base-content/70 mt-1 text-sm'>
-                      {_('Server URL')}: {raSession.serverUrl}
-                    </p>
-                  )}
                 </div>
                 <button
                   type='button'

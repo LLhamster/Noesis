@@ -50,17 +50,31 @@ public class BookCategoryManagementService {
     private record DefaultCategorySeed(String name, String icon, int sortOrder, boolean systemDefault) {}
 
     private static final List<DefaultCategorySeed> DEFAULT_SEEDS = List.of(
-        new DefaultCategorySeed("技术", "code", 10, false),
-        new DefaultCategorySeed("文学", "book", 20, false),
-        new DefaultCategorySeed("历史", "history", 30, false),
-        new DefaultCategorySeed("社会学", "globe", 40, false),
-        new DefaultCategorySeed("哲学", "sparkles", 50, false),
-        new DefaultCategorySeed("心理学", "brain", 60, false),
-        new DefaultCategorySeed("经济学", "chart", 70, false),
-        new DefaultCategorySeed("职业成长", "briefcase", 80, false),
-        new DefaultCategorySeed("英语", "language", 90, false),
+        new DefaultCategorySeed("文学小说", "book", 10, false),
+        new DefaultCategorySeed("历史传记", "history", 20, false),
+        new DefaultCategorySeed("哲学思想", "sparkles", 30, false),
+        new DefaultCategorySeed("社会纪实", "globe", 40, false),
+        new DefaultCategorySeed("心理认知", "brain", 50, false),
+        new DefaultCategorySeed("商业经管", "chart", 60, false),
+        new DefaultCategorySeed("计算机与科技", "code", 70, false),
+        new DefaultCategorySeed("科学科普", "science", 80, false),
+        new DefaultCategorySeed("个人成长", "briefcase", 90, false),
+        new DefaultCategorySeed("艺术生活", "art", 100, false),
         new DefaultCategorySeed(OTHER_CATEGORY_NAME, "folder", 999, true)
     );
+
+    private static final Map<String, String> LEGACY_CATEGORY_RENAMES = Map.of(
+        "文学", "文学小说",
+        "历史", "历史传记",
+        "哲学", "哲学思想",
+        "社会学", "社会纪实",
+        "心理学", "心理认知",
+        "经济学", "商业经管",
+        "技术", "计算机与科技",
+        "职业成长", "个人成长"
+    );
+    private static final String LEGACY_ENGLISH_CATEGORY = "英语";
+    private static final String PERSONAL_GROWTH_CATEGORY = "个人成长";
 
     private final BookCategoryRepository categoryRepository;
     private final BooksRepository booksRepository;
@@ -68,6 +82,7 @@ public class BookCategoryManagementService {
     private final ObjectMapper objectMapper;
     private final BookCategoryService bookCategoryService;
     private final AtomicBoolean autoClassifyRunning = new AtomicBoolean(false);
+    private final AtomicBoolean legacyCategoriesChecked = new AtomicBoolean(false);
 
     public BookCategoryManagementService(
             BookCategoryRepository categoryRepository,
@@ -122,6 +137,9 @@ public class BookCategoryManagementService {
                 seeded.add(entity);
             }
             categoryRepository.saveAll(seeded);
+            legacyCategoriesChecked.set(true);
+        } else if (legacyCategoriesChecked.compareAndSet(false, true)) {
+            migrateLegacyDefaultCategoriesIfNeeded(existing);
         }
         return categoryRepository.findBySystemDefaultTrue()
             .or(() -> categoryRepository.findByName(OTHER_CATEGORY_NAME))
@@ -390,6 +408,87 @@ public class BookCategoryManagementService {
         } catch (Exception e) {
             log.warn("解析 AI 分类 JSON 失败: {}", e.getMessage());
             return Map.of();
+        }
+    }
+
+    private void migrateLegacyDefaultCategoriesIfNeeded(List<BookCategory> existing) {
+        boolean hasLegacyEnglish = existing.stream()
+            .anyMatch(cat -> LEGACY_ENGLISH_CATEGORY.equals(cat.getName()));
+        long legacyRenameHits = existing.stream()
+            .filter(cat -> LEGACY_CATEGORY_RENAMES.containsKey(cat.getName()))
+            .count();
+        if (!hasLegacyEnglish && legacyRenameHits < 3) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Map<String, BookCategory> byName = new LinkedHashMap<>();
+        for (BookCategory cat : existing) {
+            byName.put(cat.getName(), cat);
+        }
+        Map<String, DefaultCategorySeed> seedByName = new LinkedHashMap<>();
+        for (DefaultCategorySeed seed : DEFAULT_SEEDS) {
+            seedByName.put(seed.name(), seed);
+        }
+
+        for (Map.Entry<String, String> entry : LEGACY_CATEGORY_RENAMES.entrySet()) {
+            BookCategory legacy = byName.get(entry.getKey());
+            if (legacy == null) {
+                continue;
+            }
+            String targetName = entry.getValue();
+            BookCategory target = byName.get(targetName);
+            if (target == null) {
+                DefaultCategorySeed seed = seedByName.get(targetName);
+                legacy.setName(targetName);
+                if (seed != null) {
+                    legacy.setIcon(seed.icon());
+                    legacy.setSortOrder(seed.sortOrder());
+                }
+                legacy.setUpdatedAt(now);
+                BookCategory saved = categoryRepository.save(legacy);
+                byName.remove(entry.getKey());
+                byName.put(targetName, saved);
+            } else {
+                booksRepository.reassignCategory(legacy.getId(), target.getId(), now);
+                categoryRepository.delete(legacy);
+                byName.remove(entry.getKey());
+            }
+        }
+
+        BookCategory legacyEnglish = byName.get(LEGACY_ENGLISH_CATEGORY);
+        if (legacyEnglish != null) {
+            BookCategory growth = byName.get(PERSONAL_GROWTH_CATEGORY);
+            if (growth == null) {
+                DefaultCategorySeed seed = seedByName.get(PERSONAL_GROWTH_CATEGORY);
+                legacyEnglish.setName(PERSONAL_GROWTH_CATEGORY);
+                legacyEnglish.setIcon(seed != null ? seed.icon() : "briefcase");
+                legacyEnglish.setSortOrder(seed != null ? seed.sortOrder() : 90);
+                legacyEnglish.setUpdatedAt(now);
+                BookCategory saved = categoryRepository.save(legacyEnglish);
+                byName.remove(LEGACY_ENGLISH_CATEGORY);
+                byName.put(PERSONAL_GROWTH_CATEGORY, saved);
+            } else {
+                booksRepository.reassignCategory(legacyEnglish.getId(), growth.getId(), now);
+                categoryRepository.delete(legacyEnglish);
+                byName.remove(LEGACY_ENGLISH_CATEGORY);
+            }
+        }
+
+        List<BookCategory> missingSeeds = new ArrayList<>();
+        for (DefaultCategorySeed seed : DEFAULT_SEEDS) {
+            if (!seed.systemDefault() && !byName.containsKey(seed.name())) {
+                BookCategory created = new BookCategory();
+                created.setName(seed.name());
+                created.setIcon(seed.icon());
+                created.setSortOrder(seed.sortOrder());
+                created.setSystemDefault(false);
+                created.setCreatedAt(now);
+                created.setUpdatedAt(now);
+                missingSeeds.add(created);
+            }
+        }
+        if (!missingSeeds.isEmpty()) {
+            categoryRepository.saveAll(missingSeeds);
         }
     }
 

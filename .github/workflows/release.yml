@@ -29,11 +29,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Get release notes
+        id: get-release-notes
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('readest/apps/readest-app/package.json', 'utf8'));
+            const version = pkg.version;
+            const releaseNotesFile = JSON.parse(
+              fs.readFileSync('readest/apps/readest-app/release-notes.json', 'utf8')
+            );
+            const releaseNotes = (releaseNotesFile.releases && releaseNotesFile.releases[version]) || {};
+            const notes = releaseNotes.notes || [];
+            const releaseNote = notes.map((note, index) => `${index + 1}. ${note}`).join('\n');
+            core.setOutput('release_version', version);
+            core.setOutput('release_note', releaseNote);
       - name: Get or create release
         id: get-release
         uses: actions/github-script@v7
         with:
           script: |
+            const releaseNote = `${{ steps.get-release-notes.outputs.release_note }}`;
             let release;
             if (context.payload.release) {
               release = context.payload.release;
@@ -52,6 +69,7 @@ jobs:
                   repo: context.repo.repo,
                   tag_name: tag,
                   name: tag,
+                  body: releaseNote,
                   draft: false,
                   prerelease: false,
                 })).data;
@@ -62,24 +80,16 @@ jobs:
                 repo: context.repo.repo,
               })).data;
             }
+            if (releaseNote && (!release.body || !release.body.trim())) {
+              release = (await github.rest.repos.updateRelease({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                release_id: release.id,
+                body: releaseNote,
+              })).data;
+            }
             core.setOutput('release_id', release.id);
             core.setOutput('release_tag', release.tag_name);
-      - name: Get release notes
-        id: get-release-notes
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const pkg = JSON.parse(fs.readFileSync('readest/apps/readest-app/package.json', 'utf8'));
-            const version = pkg.version;
-            const releaseNotesFile = JSON.parse(
-              fs.readFileSync('readest/apps/readest-app/release-notes.json', 'utf8')
-            );
-            const releaseNotes = (releaseNotesFile.releases && releaseNotesFile.releases[version]) || {};
-            const notes = releaseNotes.notes || [];
-            const releaseNote = notes.map((note, index) => `${index + 1}. ${note}`).join('\n');
-            core.setOutput('release_version', version);
-            core.setOutput('release_note', releaseNote);
 
   build-tauri:
     needs: get-release

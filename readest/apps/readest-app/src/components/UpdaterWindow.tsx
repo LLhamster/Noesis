@@ -418,9 +418,14 @@ export const UpdaterContent = ({
         const releases = data.releases;
 
         let entries = Object.entries(releases)
-          .filter(([ver]) => semver.gt(ver, fromVersion))
+          .filter(([ver]) => semver.valid(ver) && semver.valid(fromVersion) && semver.gt(ver, fromVersion))
           .sort(([a], [b]) => semver.rcompare(a, b));
-        entries = entries.length ? entries : Object.entries(releases).slice(0, 3);
+        entries = entries.length
+          ? entries
+          : Object.entries(releases)
+              .filter(([ver]) => semver.valid(ver))
+              .sort(([a], [b]) => semver.rcompare(a, b))
+              .slice(0, 3);
         return entries.map(([version, info]) => ({
           version,
           date: new Date(info.date).toLocaleDateString(),
@@ -611,27 +616,14 @@ export const UpdaterContent = ({
 
                 {changelogs.length > 0 && semver.gt(changelogs[0]!.version, currentVersion) ? (
                   <div className='flex gap-2'>
-                    {(appService?.isIOSApp || appService?.isMacOSApp) && (
-                      <Link
-                        href='https://apps.apple.com/app/id6738622779'
-                        target='_blank'
-                        rel='noopener noreferrer'
-                        className='btn btn-primary btn-sm'
-                      >
-                        {_('Check Update')}
-                      </Link>
-                    )}
-
-                    {appService?.isAndroidApp && (
-                      <Link
-                        href='https://play.google.com/store/apps/details?id=com.bilingify.readest'
-                        target='_blank'
-                        rel='noopener noreferrer'
-                        className='btn btn-primary btn-sm'
-                      >
-                        {_('Check Update')}
-                      </Link>
-                    )}
+                    <Link
+                      href='https://github.com/LLhamster/Noesis/releases/latest'
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      className='btn btn-primary btn-sm'
+                    >
+                      {_('Check Update')}
+                    </Link>
                   </div>
                 ) : (
                   <div className='flex'>

@@ -1,9 +1,7 @@
 import type { ReadingQuoteLocation } from './quoteNavigation';
 import type { TurnFeedbackPayload } from './turnFeedbackTracker';
-import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import { isTauriAppPlatform } from '@/services/environment';
 import {
-  clearReadingAssistantSession,
+  fetchWithReadingAssistantAuth,
   getReadingAssistantSession,
   ReadingAssistantError,
 } from './client';
@@ -62,23 +60,14 @@ const fetchAi = async (
   input?: object,
   accept = 'application/json',
 ) => {
-  const session = getReadingAssistantSession();
-  if (!session) throw new ReadingAssistantError('Please sign in again', 401);
-  const fetcher = isTauriAppPlatform() ? tauriFetch : globalThis.fetch.bind(globalThis);
-  const response = await fetcher(`${session.serverUrl}/api/ai${path}`, {
+  return fetchWithReadingAssistantAuth(`/api/ai${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${session.token}`,
       'Content-Type': 'application/json',
       Accept: accept,
     },
     body: input === undefined ? undefined : JSON.stringify(input),
   });
-  if (response.status === 401) {
-    clearReadingAssistantSession();
-    throw new ReadingAssistantError('Please sign in again', 401);
-  }
-  return response;
 };
 
 const requestAi = async (path: string, method = 'GET', input?: object): Promise<unknown> => {

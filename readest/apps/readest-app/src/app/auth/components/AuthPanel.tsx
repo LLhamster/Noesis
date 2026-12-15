@@ -18,7 +18,6 @@ interface AuthPanelProps {
 export default function AuthPanel({ onSuccess }: AuthPanelProps) {
   const _ = useTranslation();
   const { login } = useAuth();
-  const [serverUrl, setServerUrl] = useState(getDefaultReadingAssistantServerUrl);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [isRegisterMode, setIsRegisterMode] = useState(false);
@@ -33,6 +32,7 @@ export default function AuthPanel({ onSuccess }: AuthPanelProps) {
     }
     setError('');
     setIsSubmitting(true);
+    const serverUrl = getDefaultReadingAssistantServerUrl();
     try {
       const session = isRegisterMode
         ? await registerReadingAssistant(serverUrl, username.trim(), password)
@@ -42,8 +42,8 @@ export default function AuthPanel({ onSuccess }: AuthPanelProps) {
     } catch (err) {
       setError(
         err instanceof ReadingAssistantError
-          ? err.message
-          : _('Authentication failed. Please check your server URL and credentials.'),
+          ? _(err.message)
+          : _('Authentication failed. Please check your credentials and network connection.'),
       );
     } finally {
       setIsSubmitting(false);
@@ -56,27 +56,15 @@ export default function AuthPanel({ onSuccess }: AuthPanelProps) {
         <Image src='/icon.png' alt='' width={56} height={56} className='eink-bordered rounded-xl' />
         <div>
           <h1 className='text-xl font-semibold tracking-tight'>
-            {isRegisterMode ? _('Create Reading Assistant Account') : _('Sign in to Readest')}
+            {isRegisterMode ? _('Create Noesis Account') : _('Sign in to Noesis')}
           </h1>
           <p className='text-base-content/70 mt-1.5 text-sm leading-relaxed'>
-            {_('Sign in with your Reading Assistant account to sync progress, AI notes, and books.')}
+            {_('Sign in with your account to sync reading progress, AI notes, and books.')}
           </p>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className='flex w-full flex-col gap-3'>
-        <label className='form-control w-full'>
-          <span className='label-text mb-1 text-xs font-medium'>{_('Server URL')}</span>
-          <input
-            type='url'
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            placeholder='http://localhost:8080'
-            className='input input-bordered eink-bordered w-full'
-            required
-          />
-        </label>
-
         <label className='form-control w-full'>
           <span className='label-text mb-1 text-xs font-medium'>{_('Username')}</span>
           <input
@@ -115,7 +103,9 @@ export default function AuthPanel({ onSuccess }: AuthPanelProps) {
           className='btn btn-primary eink-bordered mt-1 w-full'
         >
           {isSubmitting
-            ? _('Signing in...')
+            ? isRegisterMode
+              ? _('Registering...')
+              : _('Signing in...')
             : isRegisterMode
               ? _('Register & Sign in')
               : _('Sign in')}

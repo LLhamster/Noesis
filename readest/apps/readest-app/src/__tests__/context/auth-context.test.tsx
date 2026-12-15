@@ -18,6 +18,7 @@ vi.mock('posthog-js', () => ({
 }));
 
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { clearReadingAssistantSession } from '@/services/readingAssistant/client';
 
 describe('AuthContext memoization', () => {
   beforeEach(() => {
@@ -98,5 +99,43 @@ describe('AuthContext memoization', () => {
     expect(last.login).toBe(prev.login);
     expect(last.logout).toBe(prev.logout);
     expect(last.refresh).toBe(prev.refresh);
+  });
+
+  test('ignores stale localStorage user when reading assistant session is missing or cleared', () => {
+    window.localStorage.setItem('token', 'stale-token');
+    window.localStorage.setItem('user', JSON.stringify({ id: '1', username: 'ghost' }));
+    let latest: ReturnType<typeof useAuth> | null = null;
+
+    function Probe() {
+      latest = useAuth();
+      return null;
+    }
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+
+    expect(latest!.user).toBeNull();
+    expect(latest!.token).toBeNull();
+
+    act(() => {
+      latest!.login('temp-token', {
+        id: '1',
+        username: 'reader',
+        app_metadata: {},
+        user_metadata: { full_name: 'reader' },
+        aud: 'authenticated',
+        created_at: '',
+      });
+    });
+    expect(latest!.user?.username).toBe('reader');
+
+    act(() => {
+      clearReadingAssistantSession();
+    });
+    expect(latest!.user).toBeNull();
+    expect(latest!.token).toBeNull();
   });
 });

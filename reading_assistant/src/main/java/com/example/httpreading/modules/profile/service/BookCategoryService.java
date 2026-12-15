@@ -23,8 +23,21 @@ public class BookCategoryService {
     public static final String ABSTRACTION_MEDIUM = "medium";
     public static final String ABSTRACTION_HIGH = "high";
 
-    private static final Set<String> ALLOWED = Set.of(
-        "社会学", "技术", "历史", "文学", "哲学", "心理学", "英语", "职业成长", "经济学", OTHER);
+    private static final List<String> ALLOWED_LIST = List.of(
+        "文学小说", "历史传记", "哲学思想", "社会纪实", "心理认知",
+        "商业经管", "计算机与科技", "科学科普", "个人成长", "艺术生活", OTHER);
+    private static final Set<String> ALLOWED = Set.copyOf(ALLOWED_LIST);
+    private static final java.util.Map<String, String> LEGACY_ALIASES = java.util.Map.of(
+        "文学", "文学小说",
+        "历史", "历史传记",
+        "哲学", "哲学思想",
+        "社会学", "社会纪实",
+        "心理学", "心理认知",
+        "经济学", "商业经管",
+        "技术", "计算机与科技",
+        "职业成长", "个人成长",
+        "英语", "个人成长"
+    );
     private static final Set<String> ALLOWED_STYLES = Set.of(
         STYLE_NARRATIVE, STYLE_THEORETICAL, STYLE_PRACTICAL);
     private static final Set<String> ALLOWED_ABSTRACTIONS = Set.of(
@@ -45,11 +58,15 @@ public class BookCategoryService {
     }
 
     public List<String> allowedCategories() {
-        return List.of("社会学", "技术", "历史", "文学", "哲学", "心理学", "英语", "职业成长", "经济学", OTHER);
+        return ALLOWED_LIST;
     }
 
     public boolean isAllowed(String value) {
-        return value != null && ALLOWED.contains(value.trim());
+        if (value == null) {
+            return false;
+        }
+        String trimmed = value.trim();
+        return ALLOWED.contains(trimmed) || LEGACY_ALIASES.containsKey(trimmed);
     }
 
     public String normalize(String value) {
@@ -57,7 +74,10 @@ public class BookCategoryService {
             return OTHER;
         }
         String trimmed = value.trim();
-        return ALLOWED.contains(trimmed) ? trimmed : OTHER;
+        if (ALLOWED.contains(trimmed)) {
+            return trimmed;
+        }
+        return LEGACY_ALIASES.getOrDefault(trimmed, OTHER);
     }
 
     public String normalizeWritingStyle(String value) {
@@ -94,17 +114,17 @@ public class BookCategoryService {
 
     private static String defaultStyleForDomain(String domain) {
         return switch (domain) {
-            case "历史", "文学" -> STYLE_NARRATIVE;
-            case "技术", "职业成长", "英语" -> STYLE_PRACTICAL;
-            case "哲学", "社会学", "经济学", "心理学" -> STYLE_THEORETICAL;
+            case "历史传记", "文学小说", "艺术生活" -> STYLE_NARRATIVE;
+            case "计算机与科技", "个人成长" -> STYLE_PRACTICAL;
+            case "哲学思想", "社会纪实", "商业经管", "心理认知", "科学科普" -> STYLE_THEORETICAL;
             default -> STYLE_NARRATIVE;
         };
     }
 
     private static String defaultAbstractionForDomain(String domain) {
         return switch (domain) {
-            case "哲学", "社会学", "经济学" -> ABSTRACTION_HIGH;
-            case "文学", "英语", "职业成长" -> ABSTRACTION_LOW;
+            case "哲学思想", "社会纪实", "商业经管", "科学科普" -> ABSTRACTION_HIGH;
+            case "文学小说", "个人成长", "艺术生活" -> ABSTRACTION_LOW;
             default -> ABSTRACTION_MEDIUM;
         };
     }
@@ -129,31 +149,34 @@ public class BookCategoryService {
             + (book.getIntro() == null ? "" : book.getIntro()) + " "
             + (book.getAuthor() == null ? "" : book.getAuthor())).toLowerCase(Locale.ROOT);
         if (matches(text, "java", "spring", "python", "redis", "mysql", "docker", "kubernetes", "算法", "计算机", "编程", "架构", "代码")) {
-            return "技术";
+            return "计算机与科技";
         }
-        if (matches(text, "社会", "乡土中国", "差序格局", "社会学")) {
-            return "社会学";
+        if (matches(text, "社会", "乡土中国", "差序格局", "社会学", "人类学", "纪实")) {
+            return "社会纪实";
         }
-        if (matches(text, "历史", "中国史", "世界史", "民国", "近代")) {
-            return "历史";
+        if (matches(text, "历史", "中国史", "世界史", "民国", "近代", "传记")) {
+            return "历史传记";
         }
-        if (matches(text, "文学", "小说", "诗", "散文")) {
-            return "文学";
+        if (matches(text, "文学", "小说", "诗", "散文", "科幻", "推理")) {
+            return "文学小说";
         }
-        if (matches(text, "哲学", "伦理", "存在", "形而上")) {
-            return "哲学";
+        if (matches(text, "哲学", "伦理", "存在", "形而上", "思想史")) {
+            return "哲学思想";
         }
-        if (matches(text, "心理", "认知", "情绪")) {
-            return "心理学";
+        if (matches(text, "心理", "认知", "情绪", "行为科学")) {
+            return "心理认知";
         }
-        if (matches(text, "english", "英语", "词汇", "语法")) {
-            return "英语";
+        if (matches(text, "物理", "数学", "天文", "生物", "宇宙", "科普", "进化")) {
+            return "科学科普";
         }
-        if (matches(text, "职业", "成长", "管理", "沟通", "领导力")) {
-            return "职业成长";
+        if (matches(text, "english", "英语", "词汇", "语法", "职业", "成长", "沟通", "写作", "学习方法")) {
+            return "个人成长";
         }
-        if (matches(text, "经济", "金融", "货币", "市场")) {
-            return "经济学";
+        if (matches(text, "经济", "金融", "货币", "市场", "商业", "管理", "领导力", "投资")) {
+            return "商业经管";
+        }
+        if (matches(text, "艺术", "设计", "建筑", "音乐", "电影", "摄影", "美食", "健康", "旅行")) {
+            return "艺术生活";
         }
         return OTHER;
     }

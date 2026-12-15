@@ -48,7 +48,7 @@ public class SecurityConfig {
                         // Swagger 放行（重要！）
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**", "/webjars/**", "/swagger-ui-logo.svg", "/favicon.ico").permitAll()
                         // 公开接口
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         .requestMatchers("/api/books/**").permitAll()
                         .requestMatchers("/api/mobile/books/**").permitAll()
                         .requestMatchers("/api/search/**").permitAll()

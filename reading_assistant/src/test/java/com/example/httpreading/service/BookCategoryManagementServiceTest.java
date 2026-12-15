@@ -110,6 +110,29 @@ class BookCategoryManagementServiceTest {
         verify(categoryRepository).delete(custom);
     }
 
+    @Test
+    void ensureOtherCategoryMigratesLegacyEnglishAndSeedsNewDefaults() {
+        BookCategory tech = category(1L, "技术", "code", 10, false);
+        BookCategory growth = category(8L, "职业成长", "briefcase", 80, false);
+        BookCategory english = category(9L, "英语", "language", 90, false);
+        BookCategory other = category(10L, "其他", "folder", 999, true);
+
+        when(categoryRepository.findAllByOrderBySortOrderAscIdAsc())
+            .thenReturn(List.of(tech, growth, english, other));
+        when(categoryRepository.findBySystemDefaultTrue()).thenReturn(Optional.of(other));
+        when(categoryRepository.save(any(BookCategory.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        BookCategory result = service.ensureOtherCategory();
+
+        assertThat(result).isSameAs(other);
+        assertThat(tech.getName()).isEqualTo("计算机与科技");
+        assertThat(growth.getName()).isEqualTo("个人成长");
+        verify(booksRepository).reassignCategory(org.mockito.ArgumentMatchers.eq(9L),
+            org.mockito.ArgumentMatchers.eq(8L), any());
+        verify(categoryRepository).delete(english);
+        verify(categoryRepository).saveAll(anyList());
+    }
+
     private static BookCategory category(Long id, String name, String icon, int sortOrder, boolean systemDefault) {
         BookCategory cat = new BookCategory();
         cat.setId(id);

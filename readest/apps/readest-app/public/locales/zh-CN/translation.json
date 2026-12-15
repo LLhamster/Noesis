@@ -2716,5 +2716,22 @@
   "Connect Google Drive to transfer books.": "请连接 Google Drive 后传输书籍。",
   "Book to transfer": "选择要传输的书籍",
   "Select a book": "选择书籍",
-  "Loading more books...": "正在加载更多书籍…"
+  "Loading more books...": "正在加载更多书籍…",
+  "Sign in to Noesis": "登录 Noesis",
+  "Create Noesis Account": "注册 Noesis 账号",
+  "Sign in with your account to sync reading progress, AI notes, and books.": "使用账号登录以同步阅读进度、AI 笔记和云端书库。",
+  "Please enter your username and password.": "请输入用户名和密码。",
+  "Authentication failed. Please check your credentials and network connection.": "登录失败，请检查账号密码或网络连接。",
+  "Signing in...": "正在登录…",
+  "Registering...": "正在注册…",
+  "Register & Sign in": "注册并登录",
+  "No account? Register one": "还没有账号？去注册",
+  "Please sign in again": "登录已过期，请重新登录",
+  "The server returned an invalid response": "服务器返回了无效响应",
+  "The server returned an invalid login session": "服务器返回了无效的登录会话",
+  "The server returned an invalid registration response": "服务器返回了无效的注册响应",
+  "Could not save the session on this device": "无法在此设备上保存登录状态",
+  "Request failed": "请求失败",
+  "Admin": "管理员",
+  "User": "普通用户"
 }

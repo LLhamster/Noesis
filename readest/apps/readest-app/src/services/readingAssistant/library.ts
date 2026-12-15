@@ -1,6 +1,5 @@
 import { getReadingFileHash } from '@/services/cloudReadingSession';
-import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import env, { isTauriAppPlatform } from '@/services/environment';
+import env from '@/services/environment';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
 import { ancestorsOf, buildBookFilePath } from '@/services/sync/file/layout';
 import type { FileSyncProvider } from '@/services/sync/file/provider';
@@ -8,7 +7,7 @@ import { partialMD5 } from '@/utils/md5';
 import { eventDispatcher } from '@/utils/event';
 import { extractCloudBookCover, extractCloudBookSections, readCloudImportMetadata } from './bookMetadata';
 import {
-  clearReadingAssistantSession,
+  fetchWithReadingAssistantAuth,
   getReadingAssistantSession,
   ReadingAssistantError,
 } from './client';
@@ -155,34 +154,22 @@ export const resolveReadingAssistantBookId = async (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-const getFetch = (): typeof globalThis.fetch =>
-  (isTauriAppPlatform()
-    ? tauriFetch
-    : globalThis.fetch.bind(globalThis)) as typeof globalThis.fetch;
-
 const request = async (
   path: string,
   body?: object,
   signal?: AbortSignal,
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
 ): Promise<Response> => {
-  const session = getReadingAssistantSession();
-  if (!session) throw new ReadingAssistantError('Please sign in again', 401);
   const resolvedMethod = method ?? (body ? 'POST' : 'GET');
-  const response = await getFetch()(`${session.serverUrl}${path}`, {
+  const response = await fetchWithReadingAssistantAuth(path, {
     method: resolvedMethod,
     body: body ? JSON.stringify(body) : undefined,
     signal,
     headers: {
-      Authorization: `Bearer ${session.token}`,
       Accept: 'application/json',
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
   });
-  if (response.status === 401) {
-    clearReadingAssistantSession();
-    throw new ReadingAssistantError('Please sign in again', 401);
-  }
   if (!response.ok)
     throw new ReadingAssistantError('Could not load the remote book', response.status);
   return response;
@@ -346,19 +333,13 @@ export const syncBackendCloudCatalog = async (): Promise<void> => {
 };
 
 export const fetchBackendBookCover = async (bookId: number): Promise<Blob | null> => {
-  const session = getReadingAssistantSession();
-  if (!session) return null;
-  const response = await getFetch()(`${session.serverUrl}/api/client/books/${bookId}/cover`, {
+  if (!getReadingAssistantSession()) return null;
+  const response = await fetchWithReadingAssistantAuth(`/api/client/books/${bookId}/cover`, {
     method: 'GET',
     headers: {
-      Authorization: `Bearer ${session.token}`,
       Accept: 'image/*',
     },
   });
-  if (response.status === 401) {
-    clearReadingAssistantSession();
-    throw new ReadingAssistantError('Please sign in again', 401);
-  }
   if (!response.ok) return null;
   const blob = await response.blob();
   return blob.size > 0 ? blob : null;
