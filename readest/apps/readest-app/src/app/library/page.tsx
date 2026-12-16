@@ -227,7 +227,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (nextSource === 'gdrive') params.set('source', 'gdrive');
-    else params.delete('source');
+    else {
+      params.delete('source');
+      params.delete('category');
+    }
     const value = params.toString();
     window.history.replaceState(null, '', value ? `?${value}` : window.location.pathname);
     sessionStorage.setItem('lastLibraryParams', value);
@@ -545,13 +548,24 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     handleLibraryNavigation(parentGroupId);
   };
 
-  const handleBackUpOneGroupLevelRef = useRef(handleBackUpOneGroupLevel);
-  handleBackUpOneGroupLevelRef.current = handleBackUpOneGroupLevel;
-  const triggerBackUpOneGroupLevel = useCallback(() => handleBackUpOneGroupLevelRef.current(), []);
+  const handleLibraryBackKey = () => {
+    if (librarySearchQuery.trim()) {
+      handleSearchQueryApply('');
+    } else if (currentGroupPath) {
+      handleBackUpOneGroupLevel();
+    }
+  };
+
+  const handleLibraryBackKeyRef = useRef(handleLibraryBackKey);
+  handleLibraryBackKeyRef.current = handleLibraryBackKey;
+  const triggerLibraryBackKey = useCallback(() => handleLibraryBackKeyRef.current(), []);
 
   useKeyDownActions({
-    onCancel: triggerBackUpOneGroupLevel,
-    enabled: !!appService?.isAndroidApp && !!currentGroupPath,
+    onCancel: triggerLibraryBackKey,
+    enabled:
+      !!appService?.isAndroidApp &&
+      bookSource === 'local' &&
+      (!!currentGroupPath || !!librarySearchQuery.trim()),
   });
 
   useEffect(() => {
@@ -2078,6 +2092,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       </div>
       <LibraryBookSources
         query={librarySearchQuery}
+        onClearSearch={() => handleSearchQueryApply('')}
         source={bookSource}
         onSourceChange={handleBookSourceChange}
         bottomInset={appService.hasSafeAreaInset ? insets.bottom * 0.33 : 0}

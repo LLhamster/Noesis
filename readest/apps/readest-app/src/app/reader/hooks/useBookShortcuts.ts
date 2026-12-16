@@ -67,15 +67,15 @@ const useBookShortcuts = ({ sideBarBookKey, bookKeys }: UseBookShortcutsProps) =
   const toggleScrollMode = () => {
     const viewSettings = getViewSettings(sideBarBookKey ?? '');
     if (viewSettings && sideBarBookKey) {
-      viewSettings.scrolled = !viewSettings.scrolled;
+      const nextScrolled = !viewSettings.scrolled;
+      void saveViewSettings(envConfig, sideBarBookKey, 'scrolled', nextScrolled, false, false);
       // Webtoon Mode requires scrolled flow; leaving scrolled exits Webtoon Mode
       // and restores the default page gap (mirror the View menu's behavior).
-      if (!viewSettings.scrolled && viewSettings.webtoonMode) {
-        viewSettings.webtoonMode = false;
+      if (!nextScrolled && viewSettings.webtoonMode) {
+        void saveViewSettings(envConfig, sideBarBookKey, 'webtoonMode', false, false, false);
         getView(sideBarBookKey)?.renderer.setAttribute('scroll-gap', getScrollGapAttr(false));
       }
-      setViewSettings(sideBarBookKey, viewSettings!);
-      const flowMode = viewSettings.scrolled ? 'scrolled' : 'paginated';
+      const flowMode = nextScrolled ? 'scrolled' : 'paginated';
       getView(sideBarBookKey)?.renderer.setAttribute('flow', flowMode);
     }
     return true;

@@ -70,12 +70,11 @@ export const FontLayoutPanel: React.FC<FontLayoutPanelProps> = ({
       const marginPx = Math.round((value / 100) * MAX_MARGIN_PX);
       const gapPercent = Math.round((value / 100) * MAX_GAP_PERCENT);
 
-      currentViewSettings.marginTopPx = marginPx;
-      currentViewSettings.marginBottomPx = marginPx / 2;
-      currentViewSettings.marginLeftPx = marginPx / 2;
-      currentViewSettings.marginRightPx = marginPx / 2;
-
-      saveViewSettings(envConfig, bookKey, 'gapPercent', gapPercent, false, false);
+      void saveViewSettings(envConfig, bookKey, 'marginTopPx', marginPx, false, false);
+      void saveViewSettings(envConfig, bookKey, 'marginBottomPx', marginPx / 2, false, false);
+      void saveViewSettings(envConfig, bookKey, 'marginLeftPx', marginPx / 2, false, false);
+      void saveViewSettings(envConfig, bookKey, 'marginRightPx', marginPx / 2, false, false);
+      void saveViewSettings(envConfig, bookKey, 'gapPercent', gapPercent, false, false);
       view?.renderer.setAttribute('margin', `${marginPx}px`);
       view?.renderer.setAttribute('gap', `${gapPercent}%`);
 

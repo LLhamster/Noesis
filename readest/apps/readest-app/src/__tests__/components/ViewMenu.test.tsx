@@ -297,4 +297,25 @@ describe('ViewMenu layout', () => {
     ]);
     expect(seq[autoScroll + 6]).toBe('Sign in to Sync');
   });
+
+  it('persists Scrolled Mode globally so newly opened books inherit the user habit', async () => {
+    vi.clearAllMocks();
+    mockBookData.isFixedLayout = false;
+    mockBookData.bookDoc.rendition = { layout: 'reflowable' };
+    currentViewSettings.scrolled = false;
+
+    render(<ViewMenu bookKey='book-1' />);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Scrolled Mode/ }));
+
+    await waitFor(() => {
+      expect(mockSaveViewSettings).toHaveBeenCalledWith(
+        expect.anything(),
+        'book-1',
+        'scrolled',
+        true,
+        false,
+        false,
+      );
+    });
+  });
 });

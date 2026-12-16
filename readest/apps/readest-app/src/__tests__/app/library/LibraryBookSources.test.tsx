@@ -5,12 +5,28 @@ import LibraryBookSources from '@/app/library/components/LibraryBookSources';
 import type { Book } from '@/types/book';
 import { syncBooksToBackend } from '@/services/readingAssistant/bookSync';
 import { openCloudBookOnline, downloadCloudBookToLocal } from '@/services/cloudBooks';
+import { eventDispatcher } from '@/utils/event';
 
 const state = vi.hoisted(() => ({
   account: 'reader@example.test',
   isAdmin: true,
+  isAndroidApp: false,
   navigate: vi.fn(),
   load: vi.fn(),
+  acquireBackKeyInterception: vi.fn(),
+  releaseBackKeyInterception: vi.fn(),
+}));
+vi.mock('@/context/EnvContext', () => ({
+  useEnv: () => ({
+    appService: { isAndroidApp: state.isAndroidApp },
+    envConfig: {},
+  }),
+}));
+vi.mock('@/store/deviceStore', () => ({
+  useDeviceControlStore: () => ({
+    acquireBackKeyInterception: state.acquireBackKeyInterception,
+    releaseBackKeyInterception: state.releaseBackKeyInterception,
+  }),
 }));
 vi.mock('@/context/AuthContext', () => ({
   useAuth: () => ({
@@ -73,6 +89,9 @@ const local: Book = {
 beforeEach(() => {
   vi.clearAllMocks();
   state.account = 'reader@example.test';
+  state.isAndroidApp = false;
+  window.history.replaceState(null, '', '/library');
+  sessionStorage.clear();
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   state.load.mockResolvedValue([cloud]);
   vi.mocked(openCloudBookOnline).mockResolvedValue({ ...local, hash: 'gdrive_a' });
@@ -260,4 +279,34 @@ it('cancels in-flight book loading and skips navigation when user cancels or swi
   resolveOpen({ hash: 'h99' } as Book);
   await Promise.resolve();
   expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('cancels in-flight book loading on Android Back key', async () => {
+  state.isAdmin = false;
+  state.isAndroidApp = true;
+  const cloudBook = {
+    sourceHash: '6'.repeat(32),
+    path: `/Readest/books/${'6'.repeat(32)}/BackAbortBook.epub`,
+    name: 'BackAbortBook.epub',
+    title: 'Back Abort Book',
+    author: 'Author F',
+  };
+  state.load.mockResolvedValue([cloudBook]);
+  let capturedSignal: AbortSignal | undefined;
+  vi.mocked(openCloudBookOnline).mockImplementation(
+    (_book, signal) =>
+      new Promise<Book>(() => {
+        capturedSignal = signal;
+      }),
+  );
+
+  render(<LibraryBookSources source='gdrive' {...props()} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Back Abort Book' }));
+  await screen.findByRole('button', { name: 'Cancel loading' });
+  expect(state.acquireBackKeyInterception).toHaveBeenCalled();
+
+  eventDispatcher.dispatchSync('native-key-down', { keyName: 'Back', keyCode: 4 });
+
+  expect(capturedSignal?.aborted).toBe(true);
+  state.isAdmin = true;
 });

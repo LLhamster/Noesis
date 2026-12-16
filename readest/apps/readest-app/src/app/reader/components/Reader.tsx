@@ -30,6 +30,7 @@ import { UpdaterWindow } from '@/components/UpdaterWindow';
 import { ProofreadRulesManager } from './ProofreadRules';
 import { Toast } from '@/components/Toast';
 import { getLocale } from '@/utils/misc';
+import { navigateToLibrary } from '@/utils/nav';
 import { initDayjs } from '@/utils/time';
 import ReaderContent from './ReaderContent';
 
@@ -93,6 +94,14 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
     initDayjs(getLocale());
   }, []);
 
+  const navigateBackFromReader = () => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+    } else {
+      navigateToLibrary(router, '', undefined, true);
+    }
+  };
+
   const handleKeyDown = (event: CustomEvent) => {
     if (event.detail.keyName === 'Back') {
       const { hoveredBookKey, setHoveredBookKey } = useReaderStore.getState();
@@ -103,8 +112,10 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
         setSideBarVisible(false);
       } else if (getIsNotebookVisible() && !isNotebookPinned) {
         setNotebookVisible(false);
+      } else if (!libraryLoaded || !useSettingsStore.getState().settings.globalReadSettings) {
+        navigateBackFromReader();
       } else {
-        void eventDispatcher.dispatch('close-reader', { onClose: () => router.back() });
+        void eventDispatcher.dispatch('close-reader', { onClose: navigateBackFromReader });
       }
       return true;
     }
@@ -132,6 +143,7 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     appService?.isAndroidApp,
+    libraryLoaded,
     sideBarBookKey,
     isSideBarPinned,
     isSideBarVisible,

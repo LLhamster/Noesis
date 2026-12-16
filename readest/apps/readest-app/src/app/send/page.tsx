@@ -1,12 +1,15 @@
 'use client';
 
 import { useCallback, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { MdUploadFile, MdCheckCircle, MdError, MdLink, MdExtension } from 'react-icons/md';
 import { useEnv } from '@/context/EnvContext';
 import { useAuth } from '@/context/AuthContext';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
+import { navigateToLibrary } from '@/utils/nav';
 import { isTauriAppPlatform } from '@/services/environment';
 import { ingestFile } from '@/services/ingestService';
 import {
@@ -32,9 +35,15 @@ interface SendItem {
  */
 export default function SendPage() {
   const _ = useTranslation();
+  const router = useRouter();
   const { envConfig, appService } = useEnv();
   const { user } = useAuth();
   const { settings } = useSettingsStore();
+
+  useKeyDownActions({
+    onCancel: () => (window.history.length > 1 ? router.back() : navigateToLibrary(router)),
+    enabled: !!appService?.isAndroidApp,
+  });
   // Direct client fetch only works without CORS, i.e. inside the Tauri
   // webview. On the pure web build the URL flow has no reliable way to scrape
   // the full article (server-proxied fetches lose to bot detection / login

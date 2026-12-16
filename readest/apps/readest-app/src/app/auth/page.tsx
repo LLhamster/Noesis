@@ -10,6 +10,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useThemeStore } from '@/store/themeStore';
 import { useEnsureSettingsLoaded } from '@/hooks/useEnsureSettingsLoaded';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { useTrafficLightStore } from '@/store/trafficLightStore';
 import { getHorizontalInsetStyle } from '@/utils/insets';
 import WindowButtons from '@/components/WindowButtons';
@@ -38,6 +39,11 @@ export default function AuthPage() {
       router.push('/library');
     }
   };
+
+  useKeyDownActions({
+    onCancel: handleGoBack,
+    enabled: !!appService?.isAndroidApp,
+  });
 
   if (!isMounted) {
     return null;

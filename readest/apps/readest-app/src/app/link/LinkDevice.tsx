@@ -9,6 +9,7 @@ import { useAppUrlIngress } from '@/hooks/useAppUrlIngress';
 import { useOpenDeviceLink } from '@/hooks/useOpenDeviceLink';
 import { useTheme } from '@/hooks/useTheme';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { getAPIBaseUrl, isTauriAppPlatform } from '@/services/environment';
 import { useThemeStore } from '@/store/themeStore';
 import { fetchWithAuth } from '@/utils/fetch';
@@ -37,6 +38,11 @@ export default function LinkDevice() {
   // Back to where the link arrived; a link that launched the app has no
   // history, so it goes to the library.
   const goBack = () => (window.history.length > 1 ? router.back() : navigateToLibrary(router));
+
+  useKeyDownActions({
+    onCancel: goBack,
+    enabled: inApp,
+  });
 
   // The app can still be on this page, with the library and reader pages that
   // listen for links unmounted, when the next reader's sign-in link arrives:

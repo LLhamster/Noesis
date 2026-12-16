@@ -315,7 +315,11 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
                         )
                     } else {
                         isEnabled = false
-                        onBackPressedDispatcher.onBackPressed()
+                        try {
+                            onBackPressedDispatcher.onBackPressed()
+                        } finally {
+                            isEnabled = true
+                        }
                     }
                 }
             }

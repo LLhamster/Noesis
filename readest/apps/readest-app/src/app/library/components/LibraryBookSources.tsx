@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdArrowBack, MdOutlineCloud, MdOutlineLibraryBooks, MdRefresh } from 'react-icons/md';
 import { useAuth } from '@/context/AuthContext';
+import { useEnv } from '@/context/EnvContext';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import {
   classifyOtherReadingAssistantBooks,
@@ -56,15 +58,18 @@ export default function LibraryBookSources({
   source,
   onSourceChange,
   query = '',
+  onClearSearch,
   bottomInset = 0,
 }: {
   source: BookStorageTarget;
   query?: string;
+  onClearSearch?: () => void;
   bottomInset?: number;
   onSourceChange: (source: BookStorageTarget) => void;
 }) {
   const _ = useTranslation();
   const router = useAppRouter();
+  const { appService } = useEnv();
   const { isAdmin } = useAuth();
   const account = useSettingsStore((state) => state.settings.googleDrive?.accountLabel);
   const hasCloudAccess = isAdmin ? !!getReadingAssistantSession() : !!account;
@@ -96,7 +101,31 @@ export default function LibraryBookSources({
   const openAbortRef = useRef<AbortController | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const pagedRequestIdRef = useRef(0);
+  const pendingCategoryIdRef = useRef<number | null>(
+    typeof window !== 'undefined'
+      ? (() => {
+          const raw = new URLSearchParams(window.location.search).get('category');
+          const parsed = raw ? Number(raw) : Number.NaN;
+          return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+        })()
+      : null,
+  );
   const readingHashes = useMemo(() => collectReadingHashes(books, library), [books, library]);
+
+  const selectCategory = useCallback((category: RemoteCategory | null) => {
+    pendingCategoryIdRef.current = null;
+    setSelectedCategory(category);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (category) {
+      params.set('category', String(category.id));
+    } else {
+      params.delete('category');
+    }
+    const value = params.toString();
+    window.history.replaceState(null, '', value ? `?${value}` : window.location.pathname);
+    sessionStorage.setItem('lastLibraryParams', value);
+  }, []);
 
   const cancelOpening = useCallback(() => {
     if (openAbortRef.current) {
@@ -105,6 +134,32 @@ export default function LibraryBookSources({
     }
     setOpening('');
   }, []);
+
+  const handleBackKey = useCallback(() => {
+    if (opening) {
+      cancelOpening();
+    } else if (query.trim() || debouncedQuery) {
+      onClearSearch?.();
+    } else if (selectedCategory) {
+      selectCategory(null);
+    }
+  }, [
+    opening,
+    cancelOpening,
+    query,
+    debouncedQuery,
+    onClearSearch,
+    selectedCategory,
+    selectCategory,
+  ]);
+
+  useKeyDownActions({
+    onCancel: handleBackKey,
+    enabled:
+      !!appService?.isAndroidApp &&
+      source === 'gdrive' &&
+      (!!opening || !!query.trim() || !!debouncedQuery || selectedCategory !== null),
+  });
 
   useEffect(() => () => openAbortRef.current?.abort(), []);
 
@@ -134,9 +189,15 @@ export default function LibraryBookSources({
       ]);
       setCategories(cats);
       setRecentBooks(recent);
-      setSelectedCategory((prev) =>
-        prev ? (cats.find((cat) => cat.id === prev.id) ?? null) : null,
-      );
+      setSelectedCategory((prev) => {
+        if (prev) return cats.find((cat) => cat.id === prev.id) ?? null;
+        const pendingId = pendingCategoryIdRef.current;
+        if (pendingId !== null) {
+          pendingCategoryIdRef.current = null;
+          return cats.find((cat) => cat.id === pendingId) ?? null;
+        }
+        return null;
+      });
     } catch (error: unknown) {
       setMessage(error instanceof Error ? error.message : 'Could not load cloud categories.');
     } finally {
@@ -482,7 +543,7 @@ export default function LibraryBookSources({
                     {!debouncedQuery && selectedCategory && (
                       <button
                         type='button'
-                        onClick={() => setSelectedCategory(null)}
+                        onClick={() => selectCategory(null)}
                         className='btn btn-ghost btn-xs eink-bordered border-base-300/80 gap-1 rounded-full border px-2.5'
                       >
                         <MdArrowBack className='h-3.5 w-3.5' aria-hidden='true' />
@@ -566,7 +627,7 @@ export default function LibraryBookSources({
                 classifying={classifying}
                 opening={opening}
                 disabled={!!opening || syncing}
-                onSelectCategory={(cat) => setSelectedCategory(cat)}
+                onSelectCategory={(cat) => selectCategory(cat)}
                 onOpenRecentBook={(book) => void open(book)}
                 onClassifyOther={handleClassifyOther}
                 onCreateCategory={handleCreateCategory}

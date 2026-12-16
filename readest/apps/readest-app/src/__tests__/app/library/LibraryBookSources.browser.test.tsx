@@ -14,6 +14,18 @@ const state = vi.hoisted(() => ({
   navigate: vi.fn(),
   load: vi.fn(),
 }));
+vi.mock('@/context/EnvContext', () => ({
+  useEnv: () => ({
+    appService: { isAndroidApp: false },
+    envConfig: {},
+  }),
+}));
+vi.mock('@/store/deviceStore', () => ({
+  useDeviceControlStore: () => ({
+    acquireBackKeyInterception: vi.fn(),
+    releaseBackKeyInterception: vi.fn(),
+  }),
+}));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (key: string) => key }));
 vi.mock('@/hooks/useAppRouter', () => ({ useAppRouter: () => ({}) }));
 vi.mock('@/utils/nav', () => ({ navigateToReader: state.navigate }));

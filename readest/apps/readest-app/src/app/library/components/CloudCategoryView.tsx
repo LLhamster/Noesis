@@ -26,6 +26,7 @@ import BookCover from '@/components/BookCover';
 import { loadCloudBookCover, type CloudShelfBook } from '@/services/cloudBooks';
 import type { RemoteCategory } from '@/services/readingAssistant/library';
 import type { Book } from '@/types/book';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 
 export const CATEGORY_ICON_OPTIONS: { key: string; label: string; Icon: IconType }[] = [
   { key: 'code', label: '技术', Icon: MdCode },
@@ -192,6 +193,10 @@ export default function CloudCategoryView({
   onDeleteCategory: (categoryId: number) => Promise<void>;
 }) {
   const [manageOpen, setManageOpen] = useState(false);
+  useKeyDownActions({
+    enabled: manageOpen,
+    onCancel: () => setManageOpen(false),
+  });
   const [newName, setNewName] = useState('');
   const [newIcon, setNewIcon] = useState('folder');
   const [editingId, setEditingId] = useState<number | null>(null);

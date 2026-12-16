@@ -10,6 +10,7 @@ import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import { useTheme } from '@/hooks/useTheme';
 import { useThemeStore } from '@/store/themeStore';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { navigateBackFromProfile } from '@/utils/nav';
 import { Toast } from '@/components/Toast';
 import ProfileHeader from './components/Header';
@@ -53,6 +54,11 @@ const ProfilePage = () => {
       navigateBackFromProfile(router, searchParams?.get('redirect'));
     }
   };
+
+  useKeyDownActions({
+    onCancel: handleGoBack,
+    enabled: !!appService?.isAndroidApp,
+  });
 
   if (!mounted) {
     return null;
