@@ -48,9 +48,11 @@ jobs:
       - name: Get or create release
         id: get-release
         uses: actions/github-script@v7
+        env:
+          RELEASE_NOTE: ${{ steps.get-release-notes.outputs.release_note }}
         with:
           script: |
-            const releaseNote = `${{ steps.get-release-notes.outputs.release_note }}`;
+            const releaseNote = process.env.RELEASE_NOTE || '';
             let release;
             if (context.payload.release) {
               release = context.payload.release;
