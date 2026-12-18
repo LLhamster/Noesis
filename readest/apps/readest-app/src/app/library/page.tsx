@@ -1,9 +1,8 @@
 'use client';
 
 import BookshelvesDialog from './components/BookshelvesDialog';
-import LibraryBookSources from './components/LibraryBookSources';
+import LibraryBookSources, { type LibrarySourceTab } from './components/LibraryBookSources';
 import { localShelfBooks } from '@/services/cloudBooks';
-import type { BookStorageTarget } from '@/services/readingAssistant/library';
 
 import clsx from 'clsx';
 import * as React from 'react';
@@ -218,15 +217,18 @@ const LibraryPageWithSearchParams = () => {
 const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchParams | null }) => {
   const router = useAppRouter();
   const { envConfig, appService } = useEnv();
-  const { token, user } = useAuth();
-  const [bookSource, setBookSource] = useState<BookStorageTarget>(() =>
-    searchParams?.get('source') === 'gdrive' ? 'gdrive' : 'local',
-  );
-  const handleBookSourceChange = useCallback((nextSource: BookStorageTarget) => {
+  const { token, user, isAdmin } = useAuth();
+  const [bookSource, setBookSource] = useState<LibrarySourceTab>(() => {
+    const param = searchParams?.get('source');
+    if (param === 'gdrive') return 'gdrive';
+    if (param === 'thought' && isAdmin) return 'thought';
+    return 'local';
+  });
+  const handleBookSourceChange = useCallback((nextSource: LibrarySourceTab) => {
     setBookSource(nextSource);
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (nextSource === 'gdrive') params.set('source', 'gdrive');
+    if (nextSource === 'gdrive' || nextSource === 'thought') params.set('source', nextSource);
     else {
       params.delete('source');
       params.delete('category');
@@ -481,7 +483,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   });
 
   useEffect(() => {
-    setBookSource(searchParams?.get('source') === 'gdrive' ? 'gdrive' : 'local');
+    const nextParam = searchParams?.get('source');
+    setBookSource(
+      nextParam === 'gdrive' ? 'gdrive' : nextParam === 'thought' && isAdmin ? 'thought' : 'local',
+    );
     const snapshot = searchParams?.toString() || '';
     if (snapshot !== new URLSearchParams(window.location.search).toString()) return;
     sessionStorage.setItem('lastLibraryParams', snapshot);

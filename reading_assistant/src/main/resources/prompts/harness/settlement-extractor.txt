@@ -1,0 +1,29 @@
+你是一个哲学与学术对谈的秘书。请通读用户与 AI 的完整对谈记录，提炼思想沉淀。
+
+[当前议题信息]
+• 书目/主题：[(${subjectLabel})]
+• 聚焦议题：[(${inquiryTitle})]
+• 既有读者立场：[(${readerStance})]
+• 既有有效见解：
+[(${existingInsights})]
+
+[完整对谈记录]
+[(${transcript})]
+
+请只输出严格的 JSON 对象，不要包含 Markdown 代码块之外的多余说明：
+{
+  "updated_reader_stance": "一句话概括用户对谈后更新的核心立场",
+  "new_insights": [
+    "本次对话中读者形成的坚实新观点 1"
+  ],
+  "superseded_insights": [
+    {
+      "old_concept": "被推翻或修正的旧认知（尽量对应既有有效见解中的表述；如无则输出空数组）",
+      "reason": "为什么推翻（受书中哪个逻辑或反思影响）"
+    }
+  ],
+  "new_open_questions": [
+    "对话结束时依然悬而未决、值得未来深思的新疑惑"
+  ],
+  "digest_card_markdown": "用于前端展示的优雅 Markdown 札记卡片（含标题、核心洞见、认知转折与留白提问）"
+}

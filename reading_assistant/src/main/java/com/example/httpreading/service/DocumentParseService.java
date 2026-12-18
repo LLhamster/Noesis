@@ -80,7 +80,9 @@ public class DocumentParseService {
         if (chapters.isEmpty()) {
             throw ErrorCode.BAD_REQUEST.toException("未能从文档中抽取到可阅读文本，扫描型 PDF 需要先 OCR");
         }
-        String title = isBlank(fallbackTitle) ? filenameWithoutExtension(filename) : fallbackTitle.trim();
+        String title = !isBlank(parsedDocument.title())
+            ? parsedDocument.title().trim()
+            : (isBlank(fallbackTitle) ? filenameWithoutExtension(filename) : fallbackTitle.trim());
         String author = isBlank(fallbackAuthor) ? "未知作者" : fallbackAuthor.trim();
         return new ParsedBook(title, author, chapters, parsedDocument.assets());
     }
@@ -88,7 +90,9 @@ public class DocumentParseService {
     private ParsedDocument parseEpub(Path sourcePath, Long bookId) {
         List<ParsedChapter> chapters = new ArrayList<>();
         Map<String, byte[]> assets = new LinkedHashMap<>();
+        String epubTitle = null;
         try (ZipFile zipFile = new ZipFile(sourcePath.toFile(), StandardCharsets.UTF_8)) {
+            epubTitle = extractEpubTitle(zipFile);
             List<ZipEntry> entries = epubReadingOrderEntries(zipFile);
 
             for (ZipEntry entry : entries) {
@@ -121,10 +125,10 @@ public class DocumentParseService {
             ParsedChapter only = chapters.get(0);
             List<ParsedChapter> split = splitText(only.content());
             if (split.size() > 1) {
-                return new ParsedDocument(split, Map.of());
+                return new ParsedDocument(epubTitle, split, Map.of());
             }
         }
-        return new ParsedDocument(chapters, assets);
+        return new ParsedDocument(epubTitle, chapters, assets);
     }
 
     private void rewriteAndCollectImages(ZipFile zipFile,
@@ -818,7 +822,35 @@ public class DocumentParseService {
         }
     }
 
-    private record ParsedDocument(List<ParsedChapter> chapters, Map<String, byte[]> assets) {
+    private String extractEpubTitle(ZipFile zipFile) {
+        try {
+            ZipEntry containerEntry = zipFile.getEntry("META-INF/container.xml");
+            if (containerEntry == null) {
+                return null;
+            }
+            String containerXml = readZipText(zipFile, containerEntry);
+            Matcher rootfileMatcher = EPUB_ROOTFILE.matcher(containerXml);
+            if (!rootfileMatcher.find()) {
+                return null;
+            }
+            String opfPath = normalizeZipPath(rootfileMatcher.group(1));
+            ZipEntry opfEntry = zipFile.getEntry(opfPath);
+            if (opfEntry == null) {
+                return null;
+            }
+            String opfXml = readZipText(zipFile, opfEntry);
+            Document opfDoc = Jsoup.parse(opfXml, "", Parser.xmlParser());
+            String title = firstText(opfDoc, "dc|title, title");
+            return isBlank(title) ? null : title.trim();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private record ParsedDocument(String title, List<ParsedChapter> chapters, Map<String, byte[]> assets) {
+        private ParsedDocument(List<ParsedChapter> chapters, Map<String, byte[]> assets) {
+            this(null, chapters, assets);
+        }
     }
 
     private record HeadingRef(String title, int level) {

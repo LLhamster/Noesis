@@ -18,6 +18,16 @@ app:
     schedule:
       enabled: ${PROFILE_SCHEDULE_ENABLED:true}
       cron: ${PROFILE_SCHEDULE_CRON:0 0 2 * * ?}
+  harness:
+    settlement-enabled: ${HARNESS_SETTLEMENT_ENABLED:true}
+    settlement-poll-ms: ${HARNESS_SETTLEMENT_POLL_MS:60000}
+    valve-minutes: ${HARNESS_VALVE_MINUTES:20}
+    classify-min-turns: ${HARNESS_CLASSIFY_MIN_TURNS:5}
+    compaction-enabled: ${HARNESS_COMPACTION_ENABLED:true}
+    compaction-max-active: ${HARNESS_COMPACTION_MAX_ACTIVE:10}
+    compaction-cron: ${HARNESS_COMPACTION_CRON:0 0 3 * * ?}
+    evolution-enabled: ${HARNESS_EVOLUTION_ENABLED:true}
+    evolution-cron: ${HARNESS_EVOLUTION_CRON:0 15 3 * * ?}
 
 spring:
   servlet:

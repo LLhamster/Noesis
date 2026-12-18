@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MdArrowBack, MdOutlineCloud, MdOutlineLibraryBooks, MdRefresh } from 'react-icons/md';
+import {
+  MdArrowBack,
+  MdOutlineCloud,
+  MdOutlineForum,
+  MdOutlineLibraryBooks,
+  MdRefresh,
+} from 'react-icons/md';
 import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
@@ -35,6 +41,9 @@ import {
 } from '@/services/cloudBooksCache';
 import CloudBookCard from './CloudBookCard';
 import CloudCategoryView, { getCategoryIcon } from './CloudCategoryView';
+import ThoughtHarnessView from './ThoughtHarnessView';
+
+export type LibrarySourceTab = BookStorageTarget | 'thought';
 
 type CloudFilter = 'all' | 'reading' | 'unread';
 type CloudSort = 'recent' | 'title';
@@ -61,11 +70,11 @@ export default function LibraryBookSources({
   onClearSearch,
   bottomInset = 0,
 }: {
-  source: BookStorageTarget;
+  source: LibrarySourceTab;
   query?: string;
   onClearSearch?: () => void;
   bottomInset?: number;
-  onSourceChange: (source: BookStorageTarget) => void;
+  onSourceChange: (source: LibrarySourceTab) => void;
 }) {
   const _ = useTranslation();
   const router = useAppRouter();
@@ -479,7 +488,9 @@ export default function LibraryBookSources({
     <>
       <section className='flex shrink-0 items-center justify-between px-6 py-2 sm:px-8'>
         <h1 className='text-base font-semibold'>
-          {_(source === 'local' ? 'Local bookshelf' : 'Cloud bookshelf')}
+          {source === 'thought'
+            ? '思辨'
+            : _(source === 'local' ? 'Local bookshelf' : 'Cloud bookshelf')}
         </h1>
         <div className='flex items-center gap-1'>
           {opening && (
@@ -506,7 +517,7 @@ export default function LibraryBookSources({
               />
             </button>
           )}
-          {isAdmin && (
+          {isAdmin && source !== 'thought' && (
             <ReadingAssistantBookSync
               key={source}
               target={source}
@@ -526,6 +537,7 @@ export default function LibraryBookSources({
           {_(message)}
         </p>
       )}
+      {source === 'thought' && isAdmin && <ThoughtHarnessView />}
       {source === 'gdrive' && (
         <section
           aria-label={_('Cloud bookshelf')}
@@ -740,13 +752,14 @@ export default function LibraryBookSources({
             [
               ['local', MdOutlineLibraryBooks, 'Local bookshelf'],
               ['gdrive', MdOutlineCloud, 'Cloud bookshelf'],
+              ...(isAdmin ? ([['thought', MdOutlineForum, '思辨']] as const) : []),
             ] as const
           ).map(([value, Icon, label]) => (
             <button
               key={value}
               type='button'
-              title={_(label)}
-              aria-label={_(label)}
+              title={value === 'thought' ? label : _(label)}
+              aria-label={value === 'thought' ? label : _(label)}
               aria-pressed={source === value}
               disabled={syncing}
               onClick={() => {

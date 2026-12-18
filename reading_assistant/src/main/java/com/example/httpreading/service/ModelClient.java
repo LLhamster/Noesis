@@ -57,11 +57,19 @@ public class ModelClient {
     }
 
     public String chat(String question, ChatOptions options, ChatStream stream) {
+        return chatMessages(List.of(new ChatMessage("user", question)), options, stream);
+    }
+
+    public String chatMessages(List<ChatMessage> chatMessages, ChatOptions options) {
+        return chatMessages(chatMessages, options, null);
+    }
+
+    public String chatMessages(List<ChatMessage> chatMessages, ChatOptions options, ChatStream stream) {
         ChatOptions resolvedOptions = options == null ? ChatOptions.defaults() : options;
         ModelClientException lastException = null;
         for (int attempt = 1; attempt <= MAX_CHAT_ATTEMPTS; attempt++) {
             try {
-                return doChat(question, attempt, resolvedOptions, HTTP_CLIENT, stream);
+                return doChat(chatMessages, attempt, resolvedOptions, HTTP_CLIENT, stream);
             } catch (ModelClientException exception) {
                 if (stream != null) stream.checkActive();
                 lastException = exception;
@@ -78,7 +86,7 @@ public class ModelClient {
 
     public String chatOnce(String question) {
         try {
-            String answer = doChat(question, 1, ChatOptions.defaults(), SINGLE_ATTEMPT_CLIENT, null);
+            String answer = doChat(List.of(new ChatMessage("user", question)), 1, ChatOptions.defaults(), SINGLE_ATTEMPT_CLIENT, null);
             if (answer.isBlank()) {
                 throw new ModelClientException("模型未返回回答", -1, false);
             }
@@ -88,16 +96,18 @@ public class ModelClient {
         }
     }
 
-    private String doChat(String question, int attempt, ChatOptions options,
+    private String doChat(List<ChatMessage> chatMessages, int attempt, ChatOptions options,
                           OkHttpClient client, ChatStream stream) {
         try {
             JSONObject root = new JSONObject();
             root.put("model", chatModel());
             JSONArray messages = new JSONArray();
-            JSONObject userMsg = new JSONObject();
-            userMsg.put("role", "user");
-            userMsg.put("content", question);
-            messages.put(userMsg);
+            for (ChatMessage chatMessage : chatMessages) {
+                JSONObject item = new JSONObject();
+                item.put("role", chatMessage.role());
+                item.put("content", chatMessage.content());
+                messages.put(item);
+            }
             root.put("messages", messages);
             root.put("stream", false);
             if (options.temperature() != null) {
@@ -156,9 +166,16 @@ public class ModelClient {
     }
 
     public String streamChat(String prompt, ChatStream stream) {
-        JSONObject message = new JSONObject().put("role", "user").put("content", prompt);
+        return streamChatMessages(List.of(new ChatMessage("user", prompt)), stream);
+    }
+
+    public String streamChatMessages(List<ChatMessage> chatMessages, ChatStream stream) {
+        JSONArray messages = new JSONArray();
+        for (ChatMessage chatMessage : chatMessages) {
+            messages.put(new JSONObject().put("role", chatMessage.role()).put("content", chatMessage.content()));
+        }
         JSONObject payload = new JSONObject().put("model", chatModel())
-            .put("messages", new JSONArray().put(message)).put("stream", true);
+            .put("messages", messages).put("stream", true);
         RequestBody body = oneShot(RequestBody.create(MediaType.parse("application/json"), payload.toString()));
         Request.Builder builder = new Request.Builder().url(chatUrl()).post(body)
             .header("Accept", "text/event-stream");
@@ -380,6 +397,8 @@ public class ModelClient {
             return new ArrayList<>();
         }
     }
+
+    public record ChatMessage(String role, String content) {}
 
     public record ChatOptions(Double temperature) {
         public ChatOptions {
