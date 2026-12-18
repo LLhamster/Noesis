@@ -352,12 +352,52 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
     await saveSettings(envConfig, currentSettings);
   };
 
+  const detachBooksAndPersistInBackground = () => {
+    const currentSettings = useSettingsStore.getState().settings;
+    const snapshots = bookKeys.map((bookKey) => {
+      const viewState = getViewState(bookKey);
+      const panX = getLockedPanX(getView(bookKey), getViewSettings(bookKey));
+      if (viewState?.isPrimary && panX !== undefined) setConfig(bookKey, { panX });
+      try {
+        getView(bookKey)?.close();
+        getView(bookKey)?.remove();
+      } catch {
+        console.info('Error closing book', bookKey);
+      }
+      eventDispatcher.dispatch('tts-close-book', { bookKey });
+      return bookKey;
+    });
+
+    // The WebView stays alive when returning to /library; run disk/remote flushes
+    // asynchronously so edge-swipe back navigation responds without stalling.
+    void (async () => {
+      try {
+        await Promise.all(
+          snapshots.map(async (bookKey) => {
+            if (appService?.isDesktopApp && getViewState(bookKey)?.isPrimary) {
+              await clearDiscordPresence(appService);
+            }
+            await saveBookConfig(bookKey);
+            clearViewState(bookKey);
+          }),
+        );
+        await saveSettings(envConfig, currentSettings);
+      } catch (error) {
+        console.warn('Background save on return to library failed:', error);
+      }
+    })();
+  };
+
   const handleCloseReaderToLibrary = async (event: CustomEvent): Promise<void> => {
     const onClose = (event.detail as { onClose?: () => void } | undefined)?.onClose;
     await runNotebookTransition(bookKeys, async () => {
       const close = async () => {
-        await closeBooks(true);
-        onClose?.();
+        if (onClose) {
+          detachBooksAndPersistInBackground();
+          onClose();
+        } else {
+          await closeBooks(true);
+        }
       };
       await (onClose ? leaveToLibrary(close) : close());
     });

@@ -44,6 +44,7 @@ import CloudCategoryView, { getCategoryIcon } from './CloudCategoryView';
 import ThoughtHarnessView from './ThoughtHarnessView';
 
 export type LibrarySourceTab = BookStorageTarget | 'thought';
+const SOURCE_TAB_ORDER: LibrarySourceTab[] = ['local', 'gdrive', 'thought'];
 
 type CloudFilter = 'all' | 'reading' | 'unread';
 type CloudSort = 'recent' | 'title';
@@ -110,6 +111,22 @@ export default function LibraryBookSources({
   const openAbortRef = useRef<AbortController | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const pagedRequestIdRef = useRef(0);
+  const prevSourceRef = useRef<LibrarySourceTab>(source);
+  const sourceNavDirection = useMemo(() => {
+    const prevIdx = SOURCE_TAB_ORDER.indexOf(prevSourceRef.current);
+    const nextIdx = SOURCE_TAB_ORDER.indexOf(source);
+    if (prevIdx === nextIdx) return 'none' as const;
+    return nextIdx > prevIdx ? ('forward' as const) : ('back' as const);
+  }, [source]);
+  useEffect(() => {
+    prevSourceRef.current = source;
+  }, [source]);
+  const sourceAnimClass =
+    sourceNavDirection === 'forward'
+      ? 'thought-push-forward'
+      : sourceNavDirection === 'back'
+        ? 'thought-push-back'
+        : 'thought-view-enter';
   const pendingCategoryIdRef = useRef<number | null>(
     typeof window !== 'undefined'
       ? (() => {
@@ -486,62 +503,67 @@ export default function LibraryBookSources({
 
   return (
     <>
-      <section className='flex shrink-0 items-center justify-between px-6 py-2 sm:px-8'>
-        <h1 className='text-base font-semibold'>
-          {source === 'thought'
-            ? '思辨'
-            : _(source === 'local' ? 'Local bookshelf' : 'Cloud bookshelf')}
-        </h1>
-        <div className='flex items-center gap-1'>
-          {opening && (
-            <button
-              type='button'
-              onClick={cancelOpening}
-              className='btn btn-ghost btn-sm eink-bordered text-xs'
-            >
-              {_('Cancel loading')}
-            </button>
-          )}
-          {source === 'gdrive' && hasCloudAccess && online && (
-            <button
-              type='button'
-              aria-label={_('Refresh cloud bookshelf')}
-              title={_('Refresh cloud bookshelf')}
-              disabled={isBusyLoading || syncing || !!opening}
-              onClick={() => void refresh()}
-              className='eink-bordered hover:bg-base-300 flex h-10 w-10 items-center justify-center rounded-full disabled:opacity-40'
-            >
-              <MdRefresh
-                aria-hidden='true'
-                className={`h-5 w-5 ${isBusyLoading ? 'animate-spin eink:animate-none' : ''}`}
+      {source !== 'thought' && (
+        <section className='flex shrink-0 items-center justify-between px-6 py-2 sm:px-8'>
+          <h1 className='text-base font-semibold'>
+            {_(source === 'local' ? 'Local bookshelf' : 'Cloud bookshelf')}
+          </h1>
+          <div className='flex items-center gap-1'>
+            {opening && (
+              <button
+                type='button'
+                onClick={cancelOpening}
+                className='btn btn-ghost btn-sm eink-bordered text-xs'
+              >
+                {_('Cancel loading')}
+              </button>
+            )}
+            {source === 'gdrive' && hasCloudAccess && online && (
+              <button
+                type='button'
+                aria-label={_('Refresh cloud bookshelf')}
+                title={_('Refresh cloud bookshelf')}
+                disabled={isBusyLoading || syncing || !!opening}
+                onClick={() => void refresh()}
+                className='eink-bordered hover:bg-base-300 flex h-10 w-10 items-center justify-center rounded-full disabled:opacity-40'
+              >
+                <MdRefresh
+                  aria-hidden='true'
+                  className={`h-5 w-5 ${isBusyLoading ? 'animate-spin eink:animate-none' : ''}`}
+                />
+              </button>
+            )}
+            {isAdmin && (
+              <ReadingAssistantBookSync
+                key={source}
+                target={source}
+                iconOnly
+                label={
+                  source === 'local' ? 'Sync local books to backend' : 'Sync cloud books to backend'
+                }
+                busy={syncing || !!opening}
+                onBusyChange={setSyncing}
+                onComplete={completed}
               />
-            </button>
-          )}
-          {isAdmin && source !== 'thought' && (
-            <ReadingAssistantBookSync
-              key={source}
-              target={source}
-              iconOnly
-              label={
-                source === 'local' ? 'Sync local books to backend' : 'Sync cloud books to backend'
-              }
-              busy={syncing || !!opening}
-              onBusyChange={setSyncing}
-              onComplete={completed}
-            />
-          )}
-        </div>
-      </section>
+            )}
+          </div>
+        </section>
+      )}
       {message && (
         <p role='status' className='text-warning px-6 py-2 text-sm break-words'>
           {_(message)}
         </p>
       )}
-      {source === 'thought' && isAdmin && <ThoughtHarnessView />}
+      {source === 'thought' && isAdmin && (
+        <div key='source-thought' className={`${sourceAnimClass} flex min-h-0 flex-1 flex-col`}>
+          <ThoughtHarnessView />
+        </div>
+      )}
       {source === 'gdrive' && (
         <section
+          key='source-gdrive'
           aria-label={_('Cloud bookshelf')}
-          className='min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-6'
+          className={`${sourceAnimClass} min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-6`}
         >
           {!hasCloudAccess || !online ? (
             <p className='text-base-content/60 p-2 text-sm'>
@@ -549,7 +571,10 @@ export default function LibraryBookSources({
             </p>
           ) : isAdmin ? (
             isAdminBookListView ? (
-              <div className='mx-auto max-w-6xl'>
+              <div
+                key={`cat-list-${selectedCategory?.id ?? 'search'}`}
+                className='thought-push-forward mx-auto max-w-6xl'
+              >
                 <div className='border-base-300 mb-3 flex items-center justify-between border-b px-1 py-2'>
                   <div className='flex items-center gap-2'>
                     {!debouncedQuery && selectedCategory && (
@@ -632,20 +657,22 @@ export default function LibraryBookSources({
                 )}
               </div>
             ) : (
-              <CloudCategoryView
-                categories={categories}
-                recentBooks={recentBooks}
-                loading={categoriesLoading}
-                classifying={classifying}
-                opening={opening}
-                disabled={!!opening || syncing}
-                onSelectCategory={(cat) => selectCategory(cat)}
-                onOpenRecentBook={(book) => void open(book)}
-                onClassifyOther={handleClassifyOther}
-                onCreateCategory={handleCreateCategory}
-                onUpdateCategory={handleUpdateCategory}
-                onDeleteCategory={handleDeleteCategory}
-              />
+              <div key='cat-overview' className='thought-push-back'>
+                <CloudCategoryView
+                  categories={categories}
+                  recentBooks={recentBooks}
+                  loading={categoriesLoading}
+                  classifying={classifying}
+                  opening={opening}
+                  disabled={!!opening || syncing}
+                  onSelectCategory={(cat) => selectCategory(cat)}
+                  onOpenRecentBook={(book) => void open(book)}
+                  onClassifyOther={handleClassifyOther}
+                  onCreateCategory={handleCreateCategory}
+                  onUpdateCategory={handleUpdateCategory}
+                  onDeleteCategory={handleDeleteCategory}
+                />
+              </div>
             )
           ) : loading && books.length === 0 ? (
             <div
@@ -747,31 +774,51 @@ export default function LibraryBookSources({
         className='border-base-300 bg-base-200 order-last flex shrink-0 justify-center border-t px-4 pt-2'
         style={{ paddingBottom: Math.max(8, bottomInset) }}
       >
-        <div className='eink-bordered bg-base-300/45 flex items-center gap-2 rounded-full p-1'>
-          {(
-            [
-              ['local', MdOutlineLibraryBooks, 'Local bookshelf'],
-              ['gdrive', MdOutlineCloud, 'Cloud bookshelf'],
-              ...(isAdmin ? ([['thought', MdOutlineForum, '思辨']] as const) : []),
-            ] as const
-          ).map(([value, Icon, label]) => (
-            <button
-              key={value}
-              type='button'
-              title={value === 'thought' ? label : _(label)}
-              aria-label={value === 'thought' ? label : _(label)}
-              aria-pressed={source === value}
-              disabled={syncing}
-              onClick={() => {
-                cancelOpening();
-                onSourceChange(value);
-              }}
-              className={`flex h-11 w-16 items-center justify-center rounded-full transition-colors ${source === value ? 'bg-base-content text-base-100' : 'hover:bg-base-300'}`}
-            >
-              <Icon className='h-6 w-6' aria-hidden='true' />
-            </button>
-          ))}
-        </div>
+        {(() => {
+          const tabs = [
+            ['local', MdOutlineLibraryBooks, 'Local bookshelf'],
+            ['gdrive', MdOutlineCloud, 'Cloud bookshelf'],
+            ...(isAdmin ? ([['thought', MdOutlineForum, '思辨']] as const) : []),
+          ] as const;
+          const activeIndex = Math.max(
+            0,
+            tabs.findIndex(([value]) => value === source),
+          );
+          return (
+            <div className='eink-bordered bg-base-300/45 relative inline-grid auto-cols-fr grid-flow-col items-center rounded-full p-1'>
+              <span
+                aria-hidden='true'
+                className='apple-ease bg-base-content pointer-events-none absolute inset-y-1 start-1 rounded-full transition-transform duration-300 eink:transition-none'
+                style={{
+                  width: `calc((100% - 0.5rem) / ${tabs.length})`,
+                  transform: `translate3d(${activeIndex * 100}%, 0, 0)`,
+                }}
+              />
+              {tabs.map(([value, Icon, label]) => {
+                const active = source === value;
+                return (
+                  <button
+                    key={value}
+                    type='button'
+                    title={value === 'thought' ? label : _(label)}
+                    aria-label={value === 'thought' ? label : _(label)}
+                    aria-pressed={active}
+                    disabled={syncing}
+                    onClick={() => {
+                      cancelOpening();
+                      onSourceChange(value);
+                    }}
+                    className={`relative z-10 flex h-11 w-16 items-center justify-center rounded-full transition-colors duration-200 active:scale-[0.95] eink:transition-none eink:active:scale-100 ${
+                      active ? 'text-base-100' : 'text-base-content/80 hover:text-base-content'
+                    }`}
+                  >
+                    <Icon className='h-6 w-6' aria-hidden='true' />
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
       </nav>
     </>
   );

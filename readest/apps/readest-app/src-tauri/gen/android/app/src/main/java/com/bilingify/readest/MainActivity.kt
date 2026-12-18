@@ -148,7 +148,6 @@ class MainActivity : TauriActivity(), KeyDownInterceptor {
         val action = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> "touchstart"
             MotionEvent.ACTION_UP -> "touchend"
-            MotionEvent.ACTION_CANCEL -> "touchcancel"
             MotionEvent.ACTION_POINTER_DOWN -> "touchstart"
             MotionEvent.ACTION_POINTER_UP -> "touchend"
             MotionEvent.ACTION_MOVE -> "touchmove"

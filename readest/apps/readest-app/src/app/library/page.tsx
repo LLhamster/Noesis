@@ -2182,8 +2182,9 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
       <BookshelvesDialog />
       {bookSource === 'local' && showBookshelf && (
         <div
+          key='source-local'
           aria-label={_('Your Bookshelf')}
-          className='flex min-h-0 grow flex-col [&_.show-cloud-button]:hidden'
+          className='thought-push-back flex min-h-0 grow flex-col [&_.show-cloud-button]:hidden'
         >
           <div
             ref={containerRef}

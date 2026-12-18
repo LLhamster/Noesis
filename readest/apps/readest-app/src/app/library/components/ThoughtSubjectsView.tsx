@@ -280,7 +280,10 @@ export default function ThoughtSubjectsView({
     const displayTitle = subject.type === 'book' ? `《${subject.title}》` : subject.title;
 
     return (
-      <div className='mx-auto w-full max-w-3xl space-y-5 pb-6'>
+      <div
+        key={`subject-detail-${subject.id}`}
+        className='thought-push-forward mx-auto w-full max-w-3xl space-y-5 pb-6'
+      >
         {/* Breadcrumb header */}
         <div className='flex flex-wrap items-center justify-between gap-3'>
           <div className='flex min-w-0 items-center gap-2'>
@@ -562,23 +565,25 @@ export default function ThoughtSubjectsView({
                           </span>
                         </button>
 
-                        {historyOpen && (
-                          <ul className='mt-2 space-y-2 ps-1 text-xs'>
-                            {supersededInsights.map((insight) => (
-                              <li
-                                key={insight.id}
-                                className='border-base-300 border-s ps-3 text-base-content/65'
-                              >
-                                <p className='line-through'>{insight.content}</p>
-                                {insight.supersededReason && (
-                                  <p className='text-base-content/80 mt-0.5 text-[11px]'>
-                                    转折契机：{insight.supersededReason}
-                                  </p>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
+                        <div className='apple-accordion' data-open={historyOpen}>
+                          <div>
+                            <ul className='mt-2 space-y-2 ps-1 text-xs'>
+                              {supersededInsights.map((insight) => (
+                                <li
+                                  key={insight.id}
+                                  className='border-base-300 border-s ps-3 text-base-content/65'
+                                >
+                                  <p className='line-through'>{insight.content}</p>
+                                  {insight.supersededReason && (
+                                    <p className='text-base-content/80 mt-0.5 text-[11px]'>
+                                      转折契机：{insight.supersededReason}
+                                    </p>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
@@ -593,7 +598,7 @@ export default function ThoughtSubjectsView({
 
   // Root subjects list (Adwaita boxed-list)
   return (
-    <div className='mx-auto w-full max-w-3xl space-y-5 pb-6'>
+    <div key='subjects-root' className='thought-push-back mx-auto w-full max-w-3xl space-y-5 pb-6'>
       <div className='flex flex-wrap items-end justify-between gap-3'>
         <div>
           <h2 className='text-lg font-semibold tracking-tight'>书目与年轮</h2>
@@ -705,7 +710,7 @@ export default function ThoughtSubjectsView({
 
       {/* Filter pills */}
       {subjects.length > 0 && (
-        <div className='flex items-center gap-1.5'>
+        <div className='flex items-center gap-1.5 overflow-x-auto pb-0.5'>
           {(
             [
               ['all', `全部 (${subjects.length})`],
@@ -717,7 +722,7 @@ export default function ThoughtSubjectsView({
               key={value}
               type='button'
               onClick={() => setFilter(value)}
-              className={`eink-bordered rounded-full px-3 py-1 text-xs transition-colors duration-150 ${
+              className={`eink-bordered shrink-0 rounded-full px-3 py-1 text-xs whitespace-nowrap transition-colors duration-150 ${
                 filter === value
                   ? 'bg-base-content text-base-100 font-medium'
                   : 'bg-base-100 hover:bg-base-300/60 text-base-content/75'
@@ -845,10 +850,14 @@ export default function ThoughtSubjectsView({
                       {subj.tags.map((t) => `#${t}`).join('  ')}
                     </p>
                   )}
+                  <p className='text-base-content/55 mt-1 text-[11px] tabular-nums sm:hidden'>
+                    {subj.inquiryCount} 命题 · {subj.activeInsightCount} 见解 · {subj.sessionCount}{' '}
+                    对谈
+                  </p>
                 </div>
               </div>
 
-              <div className='flex shrink-0 items-center gap-3'>
+              <div className='flex shrink-0 items-center gap-2 sm:gap-3'>
                 <span className='text-base-content/60 hidden text-xs tabular-nums sm:inline'>
                   {subj.inquiryCount} 命题 · {subj.activeInsightCount} 见解 · {subj.sessionCount}{' '}
                   对谈

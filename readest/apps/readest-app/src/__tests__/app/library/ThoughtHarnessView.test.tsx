@@ -3,6 +3,17 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import ThoughtHarnessView from '@/app/library/components/ThoughtHarnessView';
 import * as harnessApi from '@/services/readingAssistant/harness';
 
+vi.mock('@/context/EnvContext', () => ({
+  useEnv: () => ({ appService: { isAndroidApp: false } }),
+}));
+
+vi.mock('@/store/deviceStore', () => ({
+  useDeviceControlStore: () => ({
+    acquireBackKeyInterception: vi.fn(),
+    releaseBackKeyInterception: vi.fn(),
+  }),
+}));
+
 vi.mock('@/services/readingAssistant/harness', () => ({
   getHarnessOverview: vi.fn(),
   streamHarnessChat: vi.fn(),
@@ -166,7 +177,7 @@ it('immediately renders optimistic user bubble, streams assistant deltas, and se
   await waitFor(() => {
     expect(screen.getByText('换个角度看，地方官员的考核激励起到了什么作用？')).toBeTruthy();
   });
-  expect(screen.getByText('语义匹配：书名/主题「置身事内」')).toBeTruthy();
+  expect(screen.getAllByText('语义匹配：书名/主题「置身事内」').length).toBeGreaterThan(0);
 
   fireEvent.click(screen.getByRole('button', { name: '立即结算札记' }));
 

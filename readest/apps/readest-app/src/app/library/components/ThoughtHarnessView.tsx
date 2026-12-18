@@ -4,6 +4,7 @@ import {
   MdChatBubbleOutline,
   MdCheck,
   MdCheckCircleOutline,
+  MdClose,
   MdContentCopy,
   MdExpandLess,
   MdExpandMore,
@@ -15,6 +16,9 @@ import {
   MdSend,
   MdViewSidebar,
 } from 'react-icons/md';
+import { useEnv } from '@/context/EnvContext';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
+import ModalPortal from '@/components/ModalPortal';
 import ReadingAnswerMarkdown from '@/app/reader/components/notebook/ReadingAnswerMarkdown';
 import {
   getHarnessOverview,
@@ -34,6 +38,7 @@ import {
 import ThoughtSubjectsView from './ThoughtSubjectsView';
 
 type ThoughtTab = 'dialogue' | 'subjects' | 'digests';
+const TAB_ORDER: ThoughtTab[] = ['dialogue', 'subjects', 'digests'];
 
 const STARTER_PROMPTS = [
   '刚读完《置身事内》，感觉把招商引资说得太合理了，这难道不是腐败温床吗？',
@@ -54,7 +59,21 @@ const formatTime = (iso?: string | null): string => {
 };
 
 export default function ThoughtHarnessView() {
+  const { appService } = useEnv();
   const [activeTab, setActiveTab] = useState<ThoughtTab>('dialogue');
+  const [tabDirection, setTabDirection] = useState<'forward' | 'back' | 'none'>('none');
+
+  const switchTab = useCallback(
+    (nextTab: ThoughtTab) => {
+      if (nextTab === activeTab) return;
+      const prevIdx = TAB_ORDER.indexOf(activeTab);
+      const nextIdx = TAB_ORDER.indexOf(nextTab);
+      setTabDirection(nextIdx > prevIdx ? 'forward' : 'back');
+      setMobileRailOpen(false);
+      setActiveTab(nextTab);
+    },
+    [activeTab],
+  );
   const [overview, setOverview] = useState<HarnessOverview>({
     subjects: [],
     activeSessions: [],
@@ -91,7 +110,7 @@ export default function ThoughtHarnessView() {
   );
   const [digestSubjectFilter, setDigestSubjectFilter] = useState<string>('all');
 
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -113,10 +132,31 @@ export default function ThoughtHarnessView() {
   }, [loadOverview]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = messagesContainerRef.current;
+    if (!el || (messages.length === 0 && !sending && !justSettledCard)) return;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    } else {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages.length, streamingText, sending, justSettledCard]);
 
   useEffect(() => () => streamAbortRef.current?.abort(), []);
+
+  const handleBackKey = useCallback(() => {
+    if (mobileRailOpen) {
+      setMobileRailOpen(false);
+    } else if (activeTab === 'subjects' && selectedSubjectDetail) {
+      setSelectedSubjectDetail(null);
+    }
+  }, [mobileRailOpen, activeTab, selectedSubjectDetail]);
+
+  useKeyDownActions({
+    onCancel: handleBackKey,
+    enabled:
+      !!appService?.isAndroidApp &&
+      (mobileRailOpen || (activeTab === 'subjects' && selectedSubjectDetail !== null)),
+  });
 
   const openSession = useCallback(async (sessionId: number) => {
     setError('');
@@ -130,6 +170,7 @@ export default function ThoughtHarnessView() {
       setSnapshot(detail.cognitiveSnapshot);
       setMessages(detail.messages);
       setRoutedReason('');
+      setTabDirection('back');
       setActiveTab('dialogue');
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : '加载会话详情失败');
@@ -148,8 +189,9 @@ export default function ThoughtHarnessView() {
     setSnapshotExpanded(false);
     setMobileRailOpen(false);
     setError('');
+    setTabDirection('back');
     setActiveTab('dialogue');
-    setTimeout(() => composerRef.current?.focus(), 0);
+    setTimeout(() => composerRef.current?.focus({ preventScroll: true }), 0);
   }, []);
 
   const startDialogueForInquiry = useCallback(
@@ -172,8 +214,9 @@ export default function ThoughtHarnessView() {
       setRoutedReason(`定向命题：${inquiry.title}`);
       setJustSettledCard(null);
       setError('');
+      setTabDirection('back');
       setActiveTab('dialogue');
-      setTimeout(() => composerRef.current?.focus(), 0);
+      setTimeout(() => composerRef.current?.focus({ preventScroll: true }), 0);
     },
     [],
   );
@@ -327,17 +370,17 @@ export default function ThoughtHarnessView() {
   return (
     <section
       aria-label='思辨空间'
-      className='mx-auto flex min-h-0 w-full max-w-6xl flex-1 select-text flex-col px-4 pb-3 sm:px-6'
+      className='relative mx-auto flex min-h-0 w-full max-w-6xl flex-1 select-text flex-col px-3 pt-1.5 pb-2 sm:px-6 sm:pt-2 sm:pb-3'
     >
       {/* Single unified top bar */}
-      <header className='border-base-300/80 mb-3 flex shrink-0 items-center justify-between gap-2 border-b pb-2.5'>
-        <div className='flex items-center gap-2'>
+      <header className='border-base-300/80 mb-2.5 flex shrink-0 items-center justify-between gap-1.5 border-b pb-2 sm:mb-3 sm:gap-2 sm:pb-2.5'>
+        <div className='flex min-w-0 items-center gap-1.5 sm:gap-2'>
           {activeTab === 'dialogue' && (
             <button
               type='button'
               aria-label='展开或收起对谈目录'
               onClick={() => setMobileRailOpen((v) => !v)}
-              className='eink-bordered hover:bg-base-300/70 flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 md:hidden'
+              className='eink-bordered hover:bg-base-300/70 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-150 md:hidden'
             >
               <MdViewSidebar className='h-4 w-4' aria-hidden='true' />
             </button>
@@ -345,8 +388,16 @@ export default function ThoughtHarnessView() {
           <div
             role='tablist'
             aria-label='思辨视图'
-            className='eink-bordered bg-base-300/45 inline-flex items-center gap-0.5 rounded-lg p-0.5'
+            className='eink-bordered bg-base-300/45 relative inline-grid min-w-0 grid-cols-3 items-center rounded-lg p-0.5'
           >
+            <span
+              aria-hidden='true'
+              className='apple-ease eink-bordered bg-base-100 pointer-events-none absolute inset-y-0.5 start-0.5 rounded-md shadow-xs transition-transform duration-300 eink:shadow-none eink:transition-none'
+              style={{
+                width: 'calc((100% - 0.25rem) / 3)',
+                transform: `translate3d(${TAB_ORDER.indexOf(activeTab) * 100}%, 0, 0)`,
+              }}
+            />
             {(
               [
                 ['dialogue', '漫谈', MdChatBubbleOutline, null],
@@ -361,14 +412,14 @@ export default function ThoughtHarnessView() {
                   type='button'
                   role='tab'
                   aria-selected={active}
-                  onClick={() => setActiveTab(id)}
-                  className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition-colors duration-150 ${
+                  onClick={() => switchTab(id)}
+                  className={`relative z-10 flex shrink-0 items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs whitespace-nowrap transition-colors duration-200 active:scale-[0.97] eink:transition-none eink:active:scale-100 sm:gap-1.5 sm:px-3 ${
                     active
-                      ? 'bg-base-100 text-base-content eink-bordered font-semibold'
+                      ? 'text-base-content font-semibold'
                       : 'text-base-content/65 hover:text-base-content'
                   }`}
                 >
-                  <Icon className='h-3.5 w-3.5' aria-hidden='true' />
+                  <Icon className='hidden h-3.5 w-3.5 sm:inline' aria-hidden='true' />
                   <span>{label}</span>
                   {count !== null && count > 0 && (
                     <span className='text-base-content/50 tabular-nums'>{count}</span>
@@ -385,7 +436,7 @@ export default function ThoughtHarnessView() {
           title='刷新思辨空间'
           disabled={loading}
           onClick={() => void loadOverview()}
-          className='eink-bordered hover:bg-base-300/70 flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 disabled:opacity-40'
+          className='eink-bordered hover:bg-base-300/70 flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-150 disabled:opacity-40'
         >
           <MdRefresh
             className={`h-4 w-4 ${loading ? 'animate-spin eink:animate-none' : ''}`}
@@ -405,13 +456,20 @@ export default function ThoughtHarnessView() {
 
       {/* TAB 1: SPLIT-PANE DIALOGUE STUDIO */}
       {activeTab === 'dialogue' && (
-        <div className='flex min-h-0 flex-1 gap-4'>
-          {/* Left Rail: Sessions & Casual Archive */}
+        <div
+          key='tab-dialogue'
+          className={`${
+            tabDirection === 'forward'
+              ? 'thought-push-forward'
+              : tabDirection === 'back'
+                ? 'thought-push-back'
+                : 'thought-view-enter'
+          } relative flex min-h-0 flex-1 gap-4`}
+        >
+          {/* Desktop static left rail (md+ only; mobile uses bottom sheet outside transformed container) */}
           <aside
             aria-label='对谈目录'
-            className={`${
-              mobileRailOpen ? 'flex' : 'hidden'
-            } eink-bordered border-base-300/70 bg-base-100/70 w-64 shrink-0 flex-col overflow-hidden rounded-lg border md:flex`}
+            className='eink-bordered border-base-300/70 bg-base-100/70 hidden w-64 shrink-0 flex-col overflow-hidden rounded-lg border md:flex'
           >
             <div className='border-base-200 border-b p-2.5'>
               <button
@@ -519,33 +577,33 @@ export default function ThoughtHarnessView() {
           <div className='flex min-h-0 min-w-0 flex-1 flex-col'>
             {/* Slim context bar (only when snapshot or session exists) */}
             {(snapshot || currentSession) && (
-              <div className='eink-bordered border-base-300/70 bg-base-100 mb-3 shrink-0 overflow-hidden rounded-lg border'>
-                <div className='flex flex-wrap items-center justify-between gap-2 px-3.5 py-2'>
-                  <div className='flex min-w-0 flex-wrap items-center gap-2'>
-                    <span className='truncate text-sm font-semibold'>
+              <div className='eink-bordered border-base-300/70 bg-base-100 mb-2 shrink-0 overflow-hidden rounded-lg border sm:mb-3'>
+                <div className='flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5'>
+                  <div className='flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2'>
+                    <span className='truncate text-xs font-semibold sm:text-sm'>
                       {snapshot?.subjectLabel ?? currentSession?.subjectTitle ?? '自由漫谈'}
                     </span>
                     {snapshot?.inquiryTitle && (
-                      <span className='text-base-content/60 truncate text-xs'>
+                      <span className='text-base-content/60 hidden truncate text-xs sm:inline'>
                         · {snapshot.inquiryTitle}
                       </span>
                     )}
                     {routedReason && (
-                      <span className='bg-base-200 text-base-content/70 rounded-full px-2 py-0.5 text-[11px]'>
+                      <span className='bg-base-200 text-base-content/70 hidden shrink-0 rounded-full px-2 py-0.5 text-[11px] lg:inline'>
                         {routedReason}
                       </span>
                     )}
                   </div>
 
-                  <div className='flex shrink-0 items-center gap-1.5'>
+                  <div className='flex shrink-0 items-center gap-1 sm:gap-1.5'>
                     {snapshot && (
                       <button
                         type='button'
                         onClick={() => setSnapshotExpanded((v) => !v)}
-                        className='btn btn-ghost btn-xs eink-bordered gap-1 rounded-md text-xs'
+                        className='btn btn-ghost btn-xs eink-bordered gap-0.5 rounded-md px-2 text-xs sm:gap-1'
                       >
                         <MdInfoOutline className='h-3.5 w-3.5' aria-hidden='true' />
-                        认知底色
+                        <span>底色</span>
                         {snapshotExpanded ? (
                           <MdExpandLess className='h-3.5 w-3.5' aria-hidden='true' />
                         ) : (
@@ -559,63 +617,77 @@ export default function ThoughtHarnessView() {
                         type='button'
                         disabled={settling || sending}
                         onClick={() => void handleSettle()}
-                        className='btn btn-xs btn-contrast gap-1 rounded-md text-xs'
+                        className='btn btn-xs btn-contrast gap-1 rounded-md px-2 text-xs sm:px-2.5'
                       >
                         <MdCheckCircleOutline className='h-3.5 w-3.5' aria-hidden='true' />
-                        {settling
-                          ? '提炼沉淀中...'
-                          : currentSession.subjectId === null
-                            ? '结束并归档'
-                            : '立即结算札记'}
+                        <span>
+                          {settling
+                            ? '沉淀中...'
+                            : currentSession.subjectId === null
+                              ? '归档'
+                              : '立即结算札记'}
+                        </span>
                       </button>
                     )}
                   </div>
                 </div>
 
-                {snapshot && snapshotExpanded && (
-                  <dl className='border-base-200 bg-base-200/35 grid gap-x-6 gap-y-2.5 border-t px-3.5 py-3 text-xs sm:grid-cols-2'>
+                {snapshot && (
+                  <div className='apple-accordion' data-open={snapshotExpanded}>
                     <div>
-                      <dt className='text-base-content/55 font-medium'>读者核心立场</dt>
-                      <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
-                        {snapshot.readerStance}
-                      </dd>
+                      <dl className='border-base-200 bg-base-200/35 grid gap-x-6 gap-y-2 border-t px-3 py-2.5 text-xs sm:grid-cols-2 sm:gap-y-2.5 sm:px-3.5 sm:py-3'>
+                        {routedReason && (
+                          <div className='sm:col-span-2 lg:hidden'>
+                            <dt className='text-base-content/55 font-medium'>当前状态</dt>
+                            <dd className='text-base-content/85 mt-0.5'>{routedReason}</dd>
+                          </div>
+                        )}
+                        <div>
+                          <dt className='text-base-content/55 font-medium'>读者核心立场</dt>
+                          <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
+                            {snapshot.readerStance}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className='text-base-content/55 font-medium'>待解核心困惑</dt>
+                          <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
+                            {snapshot.openQuestions.length > 0
+                              ? snapshot.openQuestions.join('；')
+                              : '暂无未决困惑'}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className='text-base-content/55 font-medium'>作者论点底色</dt>
+                          <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
+                            {snapshot.authorThesis}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className='text-base-content/55 font-medium'>近期认知转折</dt>
+                          <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
+                            {snapshot.turningPoint}
+                          </dd>
+                        </div>
+                      </dl>
                     </div>
-                    <div>
-                      <dt className='text-base-content/55 font-medium'>待解核心困惑</dt>
-                      <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
-                        {snapshot.openQuestions.length > 0
-                          ? snapshot.openQuestions.join('；')
-                          : '暂无未决困惑'}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className='text-base-content/55 font-medium'>作者论点底色</dt>
-                      <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
-                        {snapshot.authorThesis}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className='text-base-content/55 font-medium'>近期认知转折</dt>
-                      <dd className='text-base-content/90 mt-0.5 leading-relaxed'>
-                        {snapshot.turningPoint}
-                      </dd>
-                    </div>
-                  </dl>
+                  </div>
                 )}
               </div>
             )}
 
             {/* Editorial dialogue stream */}
-            <div className='min-h-0 flex-1 overflow-y-auto pe-1'>
+            <div ref={messagesContainerRef} className='min-h-0 flex-1 overflow-y-auto pe-1'>
               <div className='mx-auto flex w-full max-w-[68ch] flex-col gap-5 py-2'>
                 {messages.length === 0 && !sending ? (
-                  <div className='py-8 sm:py-12'>
-                    <h2 className='text-xl font-semibold tracking-tight'>合上书，接着往下想</h2>
-                    <p className='text-base-content/70 mt-2 text-sm leading-relaxed'>
+                  <div className='py-3 sm:py-10'>
+                    <h2 className='text-lg font-semibold tracking-tight sm:text-xl'>
+                      合上书，接着往下想
+                    </h2>
+                    <p className='text-base-content/70 mt-1.5 text-xs leading-relaxed sm:mt-2 sm:text-sm'>
                       无需预先挑选书目，直接抛出你的阅读感想或困惑。聊满 5 轮后由 AI
                       结合完整对话判断归属书目、新建主题或归为闲聊；静默 20 分钟自动结算沉淀。
                     </p>
-                    <div className='mt-6 space-y-2'>
+                    <div className='mt-4 space-y-2 sm:mt-6'>
                       <p className='text-base-content/55 text-xs font-medium'>试着这样开场</p>
                       <div className='flex flex-col gap-2'>
                         {STARTER_PROMPTS.map((prompt) => (
@@ -626,7 +698,7 @@ export default function ThoughtHarnessView() {
                               setComposerText(prompt);
                               composerRef.current?.focus();
                             }}
-                            className='eink-bordered border-base-300/70 bg-base-100 hover:bg-base-200/70 rounded-lg border px-3.5 py-2.5 text-start text-xs leading-relaxed transition-colors duration-150'
+                            className='eink-bordered border-base-300/70 bg-base-100 hover:bg-base-200/70 rounded-lg border px-3 py-2 text-start text-xs leading-relaxed transition-colors duration-150 sm:px-3.5 sm:py-2.5'
                           >
                             {prompt}
                           </button>
@@ -711,17 +783,15 @@ export default function ThoughtHarnessView() {
                     该会话已轻量归档为闲聊记录，未创建书目主题或思维年轮。
                   </div>
                 )}
-
-                <div ref={messagesEndRef} />
               </div>
             </div>
 
             {/* Grounded composer */}
-            <div className='mx-auto mt-2 w-full max-w-[68ch] shrink-0'>
-              <div className='eink-bordered border-base-300 bg-base-100 rounded-lg border p-2.5 focus-within:ring-2 focus-within:ring-base-content/15'>
+            <div className='mx-auto mt-1.5 w-full max-w-[68ch] shrink-0 sm:mt-2'>
+              <div className='eink-bordered border-base-300 bg-base-100 rounded-lg border p-2 focus-within:ring-2 focus-within:ring-base-content/15 sm:p-2.5'>
                 <textarea
                   ref={composerRef}
-                  rows={2}
+                  rows={1}
                   value={composerText}
                   disabled={sending || settling || isSessionClosed}
                   onChange={(e) => setComposerText(e.target.value)}
@@ -733,23 +803,25 @@ export default function ThoughtHarnessView() {
                   }}
                   placeholder={
                     isSessionClosed
-                      ? '该会话已关闭，点击左侧「新建自由漫谈」开启新对谈'
+                      ? '该会话已关闭，打开目录新建自由漫谈'
                       : '写下你的读书感想、反驳或困惑...'
                   }
-                  className='textarea textarea-ghost max-h-36 min-h-[44px] w-full resize-none border-0 bg-transparent px-1 py-0.5 text-sm leading-relaxed focus:outline-none'
+                  className='textarea textarea-ghost max-h-32 min-h-[36px] w-full resize-none border-0 bg-transparent px-1 py-0.5 text-sm leading-relaxed focus:outline-none sm:min-h-[48px]'
                 />
-                <div className='mt-1.5 flex items-center justify-between gap-2 px-1'>
-                  <span className='text-base-content/50 text-[11px]'>
-                    {remainingTurnsForAutoClassify !== null && remainingTurnsForAutoClassify > 0
-                      ? `自由漫谈中 · 再聊 ${remainingTurnsForAutoClassify} 轮由 AI 自动归类`
-                      : 'Enter 发送 · Shift+Enter 换行'}
+                <div className='mt-1 flex items-center justify-between gap-2 px-1 sm:mt-1.5'>
+                  <span className='text-base-content/50 truncate text-[11px]'>
+                    {remainingTurnsForAutoClassify !== null && remainingTurnsForAutoClassify > 0 ? (
+                      `再聊 ${remainingTurnsForAutoClassify} 轮由 AI 自动归类`
+                    ) : (
+                      <span className='hidden sm:inline'>Enter 发送 · Shift+Enter 换行</span>
+                    )}
                   </span>
                   <button
                     type='button'
                     aria-label='发送思辨消息'
                     disabled={!composerText.trim() || sending || settling || isSessionClosed}
                     onClick={() => void handleSend()}
-                    className='btn btn-sm btn-contrast h-8 gap-1 rounded-md px-3 text-xs'
+                    className='btn btn-sm btn-contrast h-8 shrink-0 gap-1 rounded-md px-3 text-xs'
                   >
                     <MdSend className='h-3.5 w-3.5' aria-hidden='true' />
                     发送
@@ -763,7 +835,16 @@ export default function ThoughtHarnessView() {
 
       {/* TAB 2: SUBJECTS & THINKING RINGS */}
       {activeTab === 'subjects' && (
-        <div className='min-h-0 flex-1 overflow-y-auto pe-1'>
+        <div
+          key='tab-subjects'
+          className={`${
+            tabDirection === 'forward'
+              ? 'thought-push-forward'
+              : tabDirection === 'back'
+                ? 'thought-push-back'
+                : 'thought-view-enter'
+          } min-h-0 flex-1 overflow-y-auto pe-1`}
+        >
           <ThoughtSubjectsView
             subjects={overview.subjects}
             evolutionProposals={overview.evolutionProposals}
@@ -781,7 +862,16 @@ export default function ThoughtHarnessView() {
 
       {/* TAB 3: EDITORIAL DIGEST ARCHIVE */}
       {activeTab === 'digests' && (
-        <div className='min-h-0 flex-1 overflow-y-auto pe-1'>
+        <div
+          key='tab-digests'
+          className={`${
+            tabDirection === 'forward'
+              ? 'thought-push-forward'
+              : tabDirection === 'back'
+                ? 'thought-push-back'
+                : 'thought-view-enter'
+          } min-h-0 flex-1 overflow-y-auto pe-1`}
+        >
           <div className='mx-auto w-full max-w-3xl space-y-5 pb-6'>
             <div>
               <h2 className='text-lg font-semibold tracking-tight'>思想札记</h2>
@@ -865,6 +955,140 @@ export default function ThoughtHarnessView() {
             )}
           </div>
         </div>
+      )}
+
+      {/* Mobile iOS-style bottom sheet mounted only when open */}
+      {mobileRailOpen && (
+        <ModalPortal showOverlay={false}>
+          <div className='fixed inset-0 z-50 md:hidden'>
+            <button
+              type='button'
+              aria-label='关闭对谈目录'
+              onClick={() => setMobileRailOpen(false)}
+              className='thought-backdrop-in bg-base-content/30 absolute inset-0 backdrop-blur-[2px] eink:backdrop-blur-none'
+            />
+            <div
+              role='dialog'
+              aria-label='对谈目录'
+              className='thought-sheet-up eink-bordered border-base-300 bg-base-100 absolute inset-x-0 bottom-0 flex max-h-[72vh] flex-col overflow-hidden rounded-t-2xl border-t shadow-2xl eink:shadow-none'
+            >
+              <div className='flex justify-center pt-2 pb-1'>
+                <span className='bg-base-content/20 h-1 w-9 rounded-full' aria-hidden='true' />
+              </div>
+              <div className='border-base-200 flex items-center justify-between gap-2 border-b px-4 py-2'>
+                <span className='text-sm font-semibold'>对谈目录</span>
+                <button
+                  type='button'
+                  aria-label='收起对谈目录'
+                  onClick={() => setMobileRailOpen(false)}
+                  className='eink-bordered hover:bg-base-200 flex h-8 w-8 items-center justify-center rounded-full'
+                >
+                  <MdClose className='h-4 w-4' aria-hidden='true' />
+                </button>
+              </div>
+              <div className='border-base-200 border-b px-4 py-2.5'>
+                <button
+                  type='button'
+                  onClick={startFreshEntryB}
+                  className='btn btn-sm btn-contrast w-full justify-center gap-1.5 rounded-lg text-xs'
+                >
+                  <MdAdd className='h-4 w-4' aria-hidden='true' />
+                  新建自由漫谈
+                </button>
+              </div>
+              <div className='min-h-0 flex-1 overflow-y-auto px-3 py-2.5 pb-6'>
+                <div className='mb-1.5 px-2 text-[11px] font-medium text-base-content/55'>
+                  进行中 ({overview.activeSessions.length})
+                </div>
+                {overview.activeSessions.length === 0 ? (
+                  <p className='text-base-content/50 px-2 py-3 text-xs'>暂无进行中的对谈</p>
+                ) : (
+                  <ul className='space-y-1'>
+                    {overview.activeSessions.map((sess) => {
+                      const selected = currentSession?.id === sess.id;
+                      return (
+                        <li key={sess.id}>
+                          <button
+                            type='button'
+                            onClick={() => void openSession(sess.id)}
+                            className={`flex w-full flex-col rounded-lg px-3 py-2.5 text-start transition-colors duration-150 ${
+                              selected
+                                ? 'bg-base-content text-base-100'
+                                : 'hover:bg-base-200/80 text-base-content'
+                            }`}
+                          >
+                            <span className='truncate text-xs font-medium'>
+                              {sess.subjectTitle}
+                            </span>
+                            <span
+                              className={`mt-0.5 flex items-center justify-between gap-2 text-[11px] tabular-nums ${
+                                selected ? 'text-base-100/75' : 'text-base-content/55'
+                              }`}
+                            >
+                              <span className='truncate'>
+                                {sess.inquiryTitle
+                                  ? sess.inquiryTitle
+                                  : sess.subjectId === null
+                                    ? `${sess.userTurnCount}/5 轮`
+                                    : '自由漫谈'}
+                              </span>
+                              <span className='shrink-0'>{formatTime(sess.lastMessageAt)}</span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+
+                {overview.casualHistory.length > 0 && (
+                  <div className='border-base-200 mt-3 border-t pt-2.5'>
+                    <button
+                      type='button'
+                      onClick={() => setCasualOpen((v) => !v)}
+                      className='text-base-content/65 hover:text-base-content flex w-full items-center justify-between px-2 py-1 text-[11px] font-medium transition-colors duration-150'
+                    >
+                      <span className='flex items-center gap-1'>
+                        <MdHistory className='h-3.5 w-3.5' aria-hidden='true' />
+                        闲聊归档 ({overview.casualHistory.length})
+                      </span>
+                      {casualOpen ? (
+                        <MdExpandLess className='h-4 w-4' aria-hidden='true' />
+                      ) : (
+                        <MdExpandMore className='h-4 w-4' aria-hidden='true' />
+                      )}
+                    </button>
+                    {casualOpen && (
+                      <ul className='mt-1 space-y-1'>
+                        {overview.casualHistory.slice(0, 15).map((sess) => {
+                          const selected = currentSession?.id === sess.id;
+                          return (
+                            <li key={sess.id}>
+                              <button
+                                type='button'
+                                onClick={() => void openSession(sess.id)}
+                                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-[11px] tabular-nums transition-colors duration-150 ${
+                                  selected
+                                    ? 'bg-base-content text-base-100'
+                                    : 'hover:bg-base-200/80 text-base-content/75'
+                                }`}
+                              >
+                                <span>
+                                  #{sess.id} · {sess.userTurnCount} 轮
+                                </span>
+                                <span className='opacity-70'>{formatTime(sess.lastMessageAt)}</span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
       )}
     </section>
   );
