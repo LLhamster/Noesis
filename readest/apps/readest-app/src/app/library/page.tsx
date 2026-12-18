@@ -2030,6 +2030,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     <div
       ref={pageRef}
       aria-label={_('Your Library')}
+      data-book-source={bookSource}
       className={clsx(
         'library-page text-base-content full-height flex select-none flex-col overflow-hidden',
         viewSettings?.isEink ? 'bg-base-100' : 'bg-base-200',

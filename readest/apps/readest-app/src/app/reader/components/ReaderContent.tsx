@@ -68,7 +68,13 @@ const NOTION_FLUSH_TIMEOUT_MS = 3000;
 // The library has mounted. Its shelf rows can't be awaited: the virtual list
 // measures before placing rows, and nothing is measured while the transition
 // holds the old page on screen. The app may also serve the library at `/`.
-const libraryArrived = () => !!document.querySelector('.bookshelf');
+// Cloud ('gdrive') and Thought ('thought') views don't mount `.bookshelf`, so
+// check their `.library-page[data-book-source]` markers to avoid stalling until
+// the 1s view-transition timeout.
+const libraryArrived = () =>
+  !!document.querySelector(
+    '.bookshelf, .library-page[data-book-source="gdrive"], .library-page[data-book-source="thought"]',
+  );
 
 const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ ids, settings }) => {
   const _ = useTranslation();
@@ -432,7 +438,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
         await getCurrentWindow().close();
       } else {
         await leaveToLibrary(async () => {
-          await closeBooks(true);
+          detachBooksAndPersistInBackground();
           navigateBackToLibrary();
         });
       }
@@ -455,8 +461,12 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
       // Without windows, closing the last book always returns to the library.
       if (isLastBook && !appService?.hasWindow) {
         await leaveToLibrary(async () => {
-          await closeBook();
-          saveSettingsAndGoToLibrary();
+          if (sideBarBookKey === bookKey) {
+            setSideBarBookKey(getNextBookKey(sideBarBookKey));
+          }
+          detachBooksAndPersistInBackground();
+          dismissBook(bookKey);
+          navigateBackToLibrary();
         });
         return;
       }

@@ -46,6 +46,23 @@ import ThoughtHarnessView from './ThoughtHarnessView';
 export type LibrarySourceTab = BookStorageTarget | 'thought';
 const SOURCE_TAB_ORDER: LibrarySourceTab[] = ['local', 'gdrive', 'thought'];
 
+// Module-level stale-while-revalidate caches so returning from `/reader` back
+// to `/library?source=gdrive` (or a specific `?category=X`) paints immediately
+// on frame 1 instead of flashing empty while waiting for sequential API calls.
+let cachedAdminCategories: RemoteCategory[] = [];
+let cachedAdminRecentBooks: CloudShelfBook[] = [];
+const cachedAdminCategoryPages = new Map<string, { books: CloudShelfBook[]; hasNext: boolean }>();
+
+const getAdminPageCacheKey = (categoryId: number | undefined, sort: CloudSort) =>
+  `${categoryId ?? 'all'}:${sort}`;
+
+const getInitialPendingCategoryId = (): number | null => {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('category');
+  const parsed = raw ? Number(raw) : Number.NaN;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
+
 type CloudFilter = 'all' | 'reading' | 'unread';
 type CloudSort = 'recent' | 'title';
 const VISIBLE_BATCH = 24;
@@ -96,15 +113,34 @@ export default function LibraryBookSources({
   const [sort, setSort] = useState<CloudSort>('recent');
   const [visibleCount, setVisibleCount] = useState(VISIBLE_BATCH);
 
-  // Admin categorized cloud bookshelf state
-  const [categories, setCategories] = useState<RemoteCategory[]>([]);
-  const [recentBooks, setRecentBooks] = useState<CloudShelfBook[]>([]);
+  // Admin categorized cloud bookshelf state (hydrated from memory cache on return from /reader)
+  const initialPendingCategoryId = useMemo(() => getInitialPendingCategoryId(), []);
+  const initialSelectedCategory = useMemo(
+    () =>
+      initialPendingCategoryId !== null
+        ? (cachedAdminCategories.find((cat) => cat.id === initialPendingCategoryId) ?? null)
+        : null,
+    [initialPendingCategoryId],
+  );
+  const initialCachedPage = useMemo(() => {
+    if (!initialSelectedCategory) return null;
+    return (
+      cachedAdminCategoryPages.get(getAdminPageCacheKey(initialSelectedCategory.id, 'recent')) ??
+      null
+    );
+  }, [initialSelectedCategory]);
+  const [categories, setCategories] = useState<RemoteCategory[]>(() => cachedAdminCategories);
+  const [recentBooks, setRecentBooks] = useState<CloudShelfBook[]>(() => cachedAdminRecentBooks);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
   const [classifying, setClassifying] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<RemoteCategory | null>(null);
-  const [pagedBooks, setPagedBooks] = useState<CloudShelfBook[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<RemoteCategory | null>(
+    () => initialSelectedCategory,
+  );
+  const [pagedBooks, setPagedBooks] = useState<CloudShelfBook[]>(
+    () => initialCachedPage?.books ?? [],
+  );
   const [pagedLoading, setPagedLoading] = useState(false);
-  const [pagedHasNext, setPagedHasNext] = useState(false);
+  const [pagedHasNext, setPagedHasNext] = useState(() => initialCachedPage?.hasNext ?? false);
   const [pagedPage, setPagedPage] = useState(0);
   const [debouncedQuery, setDebouncedQuery] = useState(query.trim());
 
@@ -128,13 +164,7 @@ export default function LibraryBookSources({
         ? 'thought-push-back'
         : 'thought-view-enter';
   const pendingCategoryIdRef = useRef<number | null>(
-    typeof window !== 'undefined'
-      ? (() => {
-          const raw = new URLSearchParams(window.location.search).get('category');
-          const parsed = raw ? Number(raw) : Number.NaN;
-          return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-        })()
-      : null,
+    initialSelectedCategory ? null : initialPendingCategoryId,
   );
   const readingHashes = useMemo(() => collectReadingHashes(books, library), [books, library]);
 
@@ -206,13 +236,17 @@ export default function LibraryBookSources({
 
   const loadAdminOverview = useCallback(async () => {
     if (!isAdmin || source !== 'gdrive' || !hasCloudAccess || !online) return;
-    setCategoriesLoading(true);
+    if (cachedAdminCategories.length === 0) {
+      setCategoriesLoading(true);
+    }
     setMessage('');
     try {
       const [cats, recent] = await Promise.all([
         listReadingAssistantCategories(),
         loadBackendRecentCloudBooks(12),
       ]);
+      cachedAdminCategories = cats;
+      cachedAdminRecentBooks = recent;
       setCategories(cats);
       setRecentBooks(recent);
       setSelectedCategory((prev) => {
@@ -237,6 +271,11 @@ export default function LibraryBookSources({
     setMessage('');
     if (source !== 'gdrive' || !hasCloudAccess || !online) {
       if (!hasCloudAccess || !online) {
+        if (!hasCloudAccess) {
+          cachedAdminCategories = [];
+          cachedAdminRecentBooks = [];
+          cachedAdminCategoryPages.clear();
+        }
         setBooks([]);
         setCategories([]);
         setRecentBooks([]);
@@ -285,7 +324,18 @@ export default function LibraryBookSources({
     async (targetPage: number, append: boolean) => {
       if (!isAdmin || source !== 'gdrive' || !hasCloudAccess || !online) return;
       const requestId = ++pagedRequestIdRef.current;
-      setPagedLoading(true);
+      const cacheKey = !debouncedQuery
+        ? getAdminPageCacheKey(selectedCategory?.id, sort)
+        : null;
+      const cached = !append && targetPage === 0 && cacheKey
+        ? cachedAdminCategoryPages.get(cacheKey)
+        : undefined;
+      if (cached) {
+        setPagedBooks(cached.books);
+        setPagedHasNext(cached.hasNext);
+      } else {
+        setPagedLoading(true);
+      }
       setMessage('');
       try {
         const result = await loadBackendCloudBooksPage({
@@ -297,6 +347,12 @@ export default function LibraryBookSources({
           order: sort === 'title' ? 'asc' : 'desc',
         });
         if (requestId !== pagedRequestIdRef.current) return;
+        if (cacheKey && targetPage === 0 && !append) {
+          cachedAdminCategoryPages.set(cacheKey, {
+            books: result.books,
+            hasNext: result.hasNext,
+          });
+        }
         setPagedBooks((prev) => {
           if (!append) return result.books;
           const seen = new Set(prev.map((item) => item.path));
