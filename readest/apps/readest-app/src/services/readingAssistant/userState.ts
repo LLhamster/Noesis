@@ -185,3 +185,28 @@ export const deleteReadingAssistantAnnotation = async (annotationId: number): Pr
     method: 'DELETE',
   });
 };
+
+export const polishReadingAssistantNote = async (input: {
+  question?: string;
+  selectedText?: string;
+  answer: string;
+}): Promise<string> => {
+  const fallback = input.answer.trim();
+  if (!fallback) return fallback;
+  try {
+    const data = await authorizedRequest('/api/user/annotations/polish', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(input.question?.trim() ? { question: input.question.trim() } : {}),
+        ...(input.selectedText?.trim() ? { selectedText: input.selectedText.trim() } : {}),
+        answer: fallback,
+      }),
+    });
+    if (isRecord(data) && typeof data['noteContent'] === 'string' && data['noteContent'].trim()) {
+      return data['noteContent'].trim();
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+};

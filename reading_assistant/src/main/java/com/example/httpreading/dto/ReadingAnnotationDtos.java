@@ -42,6 +42,17 @@ public final class ReadingAnnotationDtos {
         @Size(max = 10_000) String noteContent
     ) {}
 
+    public record PolishRequest(
+        @Size(max = 2000) String question,
+        @Size(max = 5000) String selectedText,
+        @NotBlank @Size(max = 10_000) String answer
+    ) {}
+
+    public record PolishResponse(
+        String noteContent,
+        boolean polished
+    ) {}
+
     public record Response(
         Long id,
         Long bookId,

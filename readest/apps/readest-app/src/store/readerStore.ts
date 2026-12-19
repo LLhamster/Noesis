@@ -290,14 +290,14 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
             }),
           ]);
           file = content.file;
-          const config = await pullReadingAssistantBookState(book, await configPromise);
+          const localConfig = await configPromise;
           const doc = await new DocumentLoader(file, {
             nativeFilePath: nativeFilePath ?? undefined,
-            widePages: makeWidePages(config),
+            widePages: makeWidePages(localConfig),
           }).open();
           bookDoc = doc.book;
           docFormat = doc.format;
-          if (doc.format === 'CBZ') config.widePages = getWidePages(bookDoc.sections);
+          if (doc.format === 'CBZ') localConfig.widePages = getWidePages(bookDoc.sections);
         }
       }
       // KOReader keys a book by its file's partial MD5, but an Audiobookshelf

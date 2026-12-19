@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import clsx from 'clsx';
-import { ArrowUpIcon, BookmarkCheckIcon, BookmarkPlusIcon, SquareIcon } from 'lucide-react';
+import {
+  ArrowUpIcon,
+  BookmarkCheckIcon,
+  BookmarkPlusIcon,
+  BookOpenIcon,
+  MessageSquarePlusIcon,
+  QuoteIcon,
+  SparklesIcon,
+  SquareIcon,
+  XIcon,
+} from 'lucide-react';
 import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';
 import ReadingAnswerMarkdown from './ReadingAnswerMarkdown';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -9,6 +19,7 @@ import { useNotebookStore } from '@/store/notebookStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookDataStore } from '@/store/bookDataStore';
+import type { BookNote } from '@/types/book';
 import {
   captureReadingQuote,
   navigateReadingPosition,
@@ -36,14 +47,18 @@ import { getReadingAssistantSelection } from '@/services/readingAssistant/select
 import {
   createReadingAssistantAnnotation,
   fetchReadingAssistantProgress,
+  polishReadingAssistantNote,
   saveReadingAssistantProgress,
 } from '@/services/readingAssistant/userState';
+import { registerReadingAssistantAnnotation } from '@/services/readingAssistant/userStateSync';
 
 const ReadingMessage = ({
   speaker,
+  badge,
   children,
 }: {
   speaker: 'user' | 'assistant';
+  badge?: string;
   children: ReactNode;
 }) => {
   const _ = useTranslation();
@@ -53,11 +68,20 @@ const ReadingMessage = ({
       role='group'
       aria-label={label}
       className={clsx(
-        'eink-bordered border-base-300 min-w-0 space-y-2 rounded-xl border p-3 text-sm leading-relaxed break-words',
-        speaker === 'user' ? 'bg-base-200 ms-6 whitespace-pre-wrap' : 'bg-base-100 me-6',
+        'min-w-0 space-y-2.5 text-sm leading-relaxed break-words',
+        speaker === 'user'
+          ? 'eink-bordered border-base-300/80 bg-base-200/75 ms-5 rounded-2xl border px-3.5 py-3 whitespace-pre-wrap'
+          : 'eink-bordered border-base-200/90 bg-base-100 rounded-2xl border px-3.5 py-3',
       )}
     >
-      <p className='text-base-content/70 text-xs font-semibold'>{label}</p>
+      <div className='flex items-center justify-between gap-2'>
+        <span className='text-base-content/60 text-[11px] font-medium tracking-wide'>{label}</span>
+        {badge && (
+          <span className='eink-bordered bg-base-200/90 text-base-content/70 rounded-full px-2 py-0.5 text-[11px] font-medium'>
+            {badge}
+          </span>
+        )}
+      </div>
       {children}
     </div>
   );
@@ -73,6 +97,9 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
   const isNotebookPinned = useNotebookStore((state) => state.isNotebookPinned);
   const clearQuestionContext = useNotebookStore((state) => state.clearNotebookQuestionContext);
   const getBookData = useBookDataStore((state) => state.getBookData);
+  const getConfig = useBookDataStore((state) => state.getConfig);
+  const updateBooknotes = useBookDataStore((state) => state.updateBooknotes);
+  const saveConfig = useBookDataStore((state) => state.saveConfig);
   const [quoteNavigationBusy, setQuoteNavigationBusy] = useState(false);
   const [quoteNotice, setQuoteNotice] = useState('');
   const quoteHighlightCleanup = useRef<(() => void) | null>(null);
@@ -162,13 +189,59 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
     setSavingTurnId(turn.id);
     setError('');
     try {
-      await createReadingAssistantAnnotation({
+      const resolvedChapterIndex = Math.max(1, turn.chapterIndex || (progress?.index ?? 0) + 1);
+      const resolvedCfi =
+        turn.quoteCfi ?? getView(bookKey)?.lastLocation?.cfi ?? progress?.location ?? undefined;
+      const rawAnswer = turn.answer.trim();
+      const noteContent =
+        typeof polishReadingAssistantNote === 'function'
+          ? await polishReadingAssistantNote({
+              question: turn.question,
+              selectedText: turn.selectedText ?? undefined,
+              answer: rawAnswer,
+            })
+          : rawAnswer;
+      const created = await createReadingAssistantAnnotation({
         bookId,
-        chapterIndex: turn.chapterIndex,
+        chapterIndex: resolvedChapterIndex,
         selectedText: (turn.selectedText || turn.question).trim(),
-        noteContent: turn.answer.trim(),
-        cfi: turn.quoteCfi ?? progress?.location ?? undefined,
+        noteContent,
+        cfi: resolvedCfi,
       });
+      if (created && typeof created.id === 'number') {
+        registerReadingAssistantAnnotation(bookId, created);
+        const noteCfi = created.cfi || resolvedCfi;
+        if (noteCfi && typeof getConfig === 'function' && typeof updateBooknotes === 'function') {
+          const existingConfig = getConfig(bookKey);
+          if (existingConfig) {
+            const now = created.updatedAt ? Date.parse(created.updatedAt) || Date.now() : Date.now();
+            const newNote: BookNote = {
+              id: `ra-${created.id}`,
+              type: 'annotation',
+              cfi: noteCfi,
+              text: created.selectedText,
+              note: created.noteContent ?? '',
+              color: 'yellow',
+              style: 'highlight',
+              createdAt: now,
+              updatedAt: now,
+            };
+            const existingNotes = existingConfig.booknotes ?? [];
+            const updatedConfig = updateBooknotes(bookKey, [newNote, ...existingNotes]);
+            if (updatedConfig && typeof saveConfig === 'function') {
+              void Promise.all([
+                import('@/services/environment'),
+                import('@/store/settingsStore'),
+              ])
+                .then(([{ default: env }, { useSettingsStore }]) => {
+                  const currentSettings = useSettingsStore.getState().settings;
+                  return saveConfig(env, bookKey, updatedConfig, currentSettings);
+                })
+                .catch(() => {});
+            }
+          }
+        }
+      }
       setSavedTurnIds((current) => (current.includes(turn.id) ? current : [...current, turn.id]));
       if (turn.requestId) {
         void submitTurnFeedback(turn.requestId, { savedToNote: true });
@@ -504,13 +577,27 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
       aria-label={_('Reading conversation')}
       tabIndex={0}
       onScroll={handleScroll}
-      className='eink-bordered border-base-200 bg-base-100 min-h-0 min-w-0 flex-1 touch-pan-y space-y-4 overflow-y-auto overscroll-contain rounded-lg border px-4 pt-4 select-text'
+      className='eink-bordered border-base-200 bg-base-100 flex h-full min-h-0 min-w-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-contain rounded-xl border select-text'
     >
-      <h3 className='font-semibold'>{_('Reading Assistant')}</h3>
-      <div className='flex gap-2'>
+      <header className='border-base-200 bg-base-100 sticky top-0 z-10 shrink-0 space-y-2.5 border-b px-3.5 py-3'>
+        <div className='flex items-center justify-between gap-2'>
+          <div className='flex min-w-0 items-center gap-2'>
+            <SparklesIcon className='text-base-content/75 size-4 shrink-0' aria-hidden='true' />
+            <h3 className='truncate text-sm font-semibold'>{_('Reading Assistant')}</h3>
+          </div>
+          <button
+            type='button'
+            className='btn btn-ghost btn-xs eink-bordered h-7 gap-1 rounded-lg px-2 font-medium'
+            disabled={loadingHistory}
+            onClick={() => void openConversation()}
+          >
+            <MessageSquarePlusIcon className='size-3.5' aria-hidden='true' />
+            <span>{_('New conversation')}</span>
+          </button>
+        </div>
         <select
           aria-label={_('Conversation')}
-          className='select select-sm min-w-0 flex-1'
+          className='select select-sm eink-bordered border-base-300 bg-base-200/50 h-8 min-h-8 w-full rounded-lg text-xs'
           value={conversationId}
           disabled={loadingHistory}
           onChange={(event) => void openConversation(event.target.value)}
@@ -523,130 +610,163 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
             </option>
           ))}
         </select>
-        <button
-          type='button'
-          className='btn btn-sm'
-          disabled={loadingHistory}
-          onClick={() => void openConversation()}
-        >
-          {_('New conversation')}
-        </button>
-      </div>
-      {history.before && (
-        <button
-          type='button'
-          className='btn btn-ghost btn-sm'
-          disabled={loadingHistory}
-          onClick={() => void loadEarlierTurns()}
-        >
-          {_('Load earlier messages')}
-        </button>
-      )}
-      {quoteNotice && (
-        <p role='status' className='text-sm'>
-          {quoteNotice}
-        </p>
-      )}
-      {history.turns.map((turn) => (
-        <article key={turn.id} className='min-w-0 space-y-3'>
-          <ReadingMessage speaker='user'>
-            <p className='font-medium'>{turn.question}</p>
-            {turn.selectedText && (
-              <blockquote className='border-base-300 border-s-2 ps-3'>
-                <p>{turn.selectedText}</p>
-                <button
-                  type='button'
-                  className='btn btn-sm eink-bordered mt-2'
-                  disabled={quoteNavigationBusy}
-                  onClick={() => void openQuote(turn)}
-                >
-                  {_('Open quoted passage')}
-                </button>
-              </blockquote>
-            )}
-          </ReadingMessage>
-          <ReadingMessage speaker='assistant'>
-            {turn.mode === 'quick' && <p className='text-base-content/70'>{_('Quick')}</p>}
-            {turn.answer && <ReadingAnswerMarkdown content={turn.answer} />}
-            {terminalLabels[turn.status] && <p>{_(terminalLabels[turn.status]!)}</p>}
-            {turn.status === 'generating' &&
-              turn.requestId &&
-              turn.requestId !== currentGeneration?.requestId && (
-                <button
-                  type='button'
-                  className='btn btn-sm'
-                  disabled={stopping}
-                  onClick={() => void stopGeneration(turn.requestId!)}
-                >
-                  {_('Stop generating')}
-                </button>
-              )}
-            {turn.sources.length > 0 && (
-              <ul aria-label={_('Sources')} className='list-inside list-disc'>
-                {turn.sources.map((source, index) => (
-                  <li key={`${index}-${source}`}>{source}</li>
-                ))}
-              </ul>
-            )}
-            {turn.answer.trim() && turn.status !== 'generating' && (
-              <div className='flex justify-end pt-1'>
-                <button
-                  type='button'
-                  className='btn btn-ghost btn-xs eink-bordered gap-1'
-                  disabled={savingTurnId === turn.id || savedTurnIds.includes(turn.id)}
-                  onClick={() => void handleSaveTurnToNote(turn)}
-                >
-                  {savedTurnIds.includes(turn.id) ? (
-                    <>
-                      <BookmarkCheckIcon className='size-3.5' aria-hidden='true' />
-                      <span>{_('Saved to notes')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <BookmarkPlusIcon className='size-3.5' aria-hidden='true' />
-                      <span>{savingTurnId === turn.id ? _('Saving...') : _('Save to notes')}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
-          </ReadingMessage>
-        </article>
-      ))}
-      {currentGeneration && (
-        <div className='min-w-0 space-y-3'>
-          <ReadingMessage speaker='user'>
-            <p className='font-medium'>{currentGeneration.question}</p>
-          </ReadingMessage>
-          <ReadingMessage speaker='assistant'>
-            <p role='status'>
-              {_(stageLabels[currentGeneration.stage] ?? 'Writing the answer...')}
+      </header>
+
+      <div className='flex-1 space-y-4 px-3.5 py-3.5'>
+        {history.before && (
+          <div className='flex justify-center'>
+            <button
+              type='button'
+              className='btn btn-ghost btn-xs eink-bordered rounded-full px-3 text-xs'
+              disabled={loadingHistory}
+              onClick={() => void loadEarlierTurns()}
+            >
+              {_('Load earlier messages')}
+            </button>
+          </div>
+        )}
+        {quoteNotice && (
+          <p
+            role='status'
+            className='eink-bordered border-base-300 bg-base-200/70 rounded-xl border px-3 py-2 text-xs leading-relaxed'
+          >
+            {quoteNotice}
+          </p>
+        )}
+        {!loadingHistory && history.turns.length === 0 && !currentGeneration && (
+          <div className='flex flex-col items-center justify-center px-4 py-10 text-center'>
+            <div className='eink-bordered border-base-300 bg-base-200/60 mb-3 flex size-10 items-center justify-center rounded-2xl border'>
+              <BookOpenIcon className='text-base-content/65 size-5' aria-hidden='true' />
+            </div>
+            <p className='text-base-content/65 max-w-[26ch] text-xs leading-relaxed'>
+              {_('Start a conversation about this book')}
             </p>
-            {currentGeneration.answer && (
-              <ReadingAnswerMarkdown content={currentGeneration.answer} isStreaming />
-            )}
-          </ReadingMessage>
-        </div>
-      )}
-      <div className='bg-base-100 border-base-200 sticky bottom-0 z-10 -mx-4 space-y-3 border-t px-4 pt-3 pb-4'>
+          </div>
+        )}
+        {history.turns.map((turn) => (
+          <article key={turn.id} className='min-w-0 space-y-2.5'>
+            <ReadingMessage speaker='user'>
+              <p className='font-medium'>{turn.question}</p>
+              {turn.selectedText && (
+                <blockquote className='eink-bordered border-base-300/80 bg-base-100/80 space-y-2 rounded-xl border px-3 py-2 text-xs'>
+                  <div className='text-base-content/75 flex items-start gap-1.5 leading-relaxed'>
+                    <QuoteIcon className='mt-0.5 size-3 shrink-0 opacity-60' aria-hidden='true' />
+                    <p className='min-w-0 flex-1'>{turn.selectedText}</p>
+                  </div>
+                  <div className='flex justify-end'>
+                    <button
+                      type='button'
+                      className='btn btn-ghost btn-xs eink-bordered h-6 min-h-6 rounded-md px-2 text-[11px]'
+                      disabled={quoteNavigationBusy}
+                      onClick={() => void openQuote(turn)}
+                    >
+                      {_('Open quoted passage')}
+                    </button>
+                  </div>
+                </blockquote>
+              )}
+            </ReadingMessage>
+            <ReadingMessage speaker='assistant' badge={turn.mode === 'quick' ? _('Quick') : undefined}>
+              {turn.answer && <ReadingAnswerMarkdown content={turn.answer} />}
+              {terminalLabels[turn.status] && (
+                <p className='text-base-content/65 text-xs'>{_(terminalLabels[turn.status]!)}</p>
+              )}
+              {turn.status === 'generating' &&
+                turn.requestId &&
+                turn.requestId !== currentGeneration?.requestId && (
+                  <button
+                    type='button'
+                    className='btn btn-sm eink-bordered'
+                    disabled={stopping}
+                    onClick={() => void stopGeneration(turn.requestId!)}
+                  >
+                    {_('Stop generating')}
+                  </button>
+                )}
+              {turn.sources.length > 0 && (
+                <div className='border-base-200 space-y-1 border-t pt-2'>
+                  <p className='text-base-content/60 text-[11px] font-medium'>{_('Sources')}</p>
+                  <ul
+                    aria-label={_('Sources')}
+                    className='text-base-content/75 list-inside list-disc space-y-0.5 text-xs'
+                  >
+                    {turn.sources.map((source, index) => (
+                      <li key={`${index}-${source}`}>{source}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {turn.answer.trim() && turn.status !== 'generating' && (
+                <div className='border-base-200/80 flex justify-end border-t pt-2'>
+                  <button
+                    type='button'
+                    className={clsx(
+                      'btn btn-xs eink-bordered h-7 min-h-7 gap-1.5 rounded-lg px-2.5 text-xs font-medium',
+                      savedTurnIds.includes(turn.id)
+                        ? 'btn-ghost text-success'
+                        : 'btn-ghost text-base-content/80 hover:bg-base-200',
+                    )}
+                    disabled={savingTurnId === turn.id || savedTurnIds.includes(turn.id)}
+                    onClick={() => void handleSaveTurnToNote(turn)}
+                  >
+                    {savedTurnIds.includes(turn.id) ? (
+                      <>
+                        <BookmarkCheckIcon className='size-3.5' aria-hidden='true' />
+                        <span>{_('Saved to notes')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <BookmarkPlusIcon className='size-3.5' aria-hidden='true' />
+                        <span>{savingTurnId === turn.id ? _('Saving...') : _('Save to notes')}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </ReadingMessage>
+          </article>
+        ))}
+        {currentGeneration && (
+          <div className='min-w-0 space-y-2.5'>
+            <ReadingMessage speaker='user'>
+              <p className='font-medium'>{currentGeneration.question}</p>
+            </ReadingMessage>
+            <ReadingMessage speaker='assistant'>
+              <p role='status' className='text-base-content/65 text-xs'>
+                {_(stageLabels[currentGeneration.stage] ?? 'Writing the answer...')}
+              </p>
+              {currentGeneration.answer && (
+                <ReadingAnswerMarkdown content={currentGeneration.answer} isStreaming />
+              )}
+            </ReadingMessage>
+          </div>
+        )}
+      </div>
+
+      <div className='border-base-200 bg-base-100 sticky bottom-0 z-10 shrink-0 space-y-2.5 border-t px-3.5 py-3'>
         {questionContext ? (
-          <div className='border-base-300 space-y-1 border-s-2 ps-3 text-sm'>
+          <div className='eink-bordered border-base-300 bg-base-200/60 space-y-1 rounded-xl border px-3 py-2 text-xs'>
             <div className='flex items-center justify-between gap-2'>
-              <span>
+              <span className='text-base-content/75 font-medium'>
                 {_('Quoted passage · Chapter {{chapter}}', { chapter: questionContext.chapterIndex })}
               </span>
-              <button className='btn btn-ghost btn-xs' type='button' onClick={clearQuestionContext}>
-                {_('Clear quotation')}
+              <button
+                className='btn btn-ghost btn-xs h-6 min-h-6 gap-1 px-1.5 text-[11px]'
+                type='button'
+                onClick={clearQuestionContext}
+              >
+                <XIcon className='size-3' aria-hidden='true' />
+                <span>{_('Clear quotation')}</span>
               </button>
             </div>
-            <blockquote className='text-base-content/70 line-clamp-3'>
+            <blockquote className='text-base-content/70 line-clamp-3 leading-relaxed'>
               {questionContext.text}
             </blockquote>
           </div>
         ) : (
           !isNotebookPinned &&
           selectedText && (
-            <blockquote className='border-base-300 text-base-content/70 line-clamp-3 border-s-2 ps-3 text-sm'>
+            <blockquote className='eink-bordered border-base-300 bg-base-200/60 text-base-content/75 line-clamp-3 rounded-xl border px-3 py-2 text-xs leading-relaxed'>
               {selectedText}
             </blockquote>
           )
@@ -657,20 +777,30 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
             event.preventDefault();
             void submit();
           }}
-          className='eink-bordered border-base-300 bg-base-100 focus-within:ring-base-content/15 rounded-2xl border p-2 focus-within:ring-2'
+          className='eink-bordered border-base-300 bg-base-100 focus-within:border-base-content/35 rounded-2xl border p-2 transition-colors'
         >
           <label className='sr-only' htmlFor='reading-assistant-question'>
             {_('Ask about this book')}
           </label>
           <textarea
             id='reading-assistant-question'
-            rows={3}
-            className='textarea block max-h-60 min-h-20 w-full resize-y border-0 bg-transparent px-2 py-1 shadow-none focus:outline-none'
+            rows={2}
+            className='textarea block max-h-48 min-h-14 w-full resize-y border-0 bg-transparent px-2 py-1 text-sm leading-relaxed shadow-none focus:outline-none'
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
+            onKeyDown={(event) => {
+              if (
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
             placeholder={_('Ask about this book')}
           />
-          <div className='mt-1 flex items-center justify-between gap-2'>
+          <div className='mt-1.5 flex items-center justify-between gap-2 border-t border-base-200/80 pt-1.5'>
             <label className='text-base-content/70 flex cursor-pointer items-center gap-1.5 ps-1 text-xs select-none'>
               <input
                 type='checkbox'
@@ -681,10 +811,10 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
               />
               <span>{_('Include unread')}</span>
             </label>
-            <div className='flex items-center gap-2'>
+            <div className='flex items-center gap-1.5'>
               <select
                 aria-label={_('Answer mode')}
-                className='select select-sm h-9 w-auto max-w-32 border-0 bg-transparent focus:outline-none'
+                className='select select-xs h-8 min-h-8 w-auto max-w-28 rounded-lg border-0 bg-base-200/60 text-xs focus:outline-none'
                 value={mode}
                 onChange={(event) => {
                   const next = event.target.value === 'quick' ? 'quick' : 'deep';
@@ -700,18 +830,18 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
                   type='button'
                   aria-label={_('Stop generating')}
                   title={_('Stop generating')}
-                  className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
+                  className='btn btn-circle btn-contrast size-8 min-h-8 shrink-0'
                   disabled={stopping || currentGeneration.stage === 'connecting'}
                   onClick={() => void stopGeneration(currentGeneration.requestId)}
                 >
-                  <SquareIcon className='size-4' fill='currentColor' aria-hidden='true' />
+                  <SquareIcon className='size-3.5' fill='currentColor' aria-hidden='true' />
                 </button>
               ) : (
                 <button
                   type='submit'
                   aria-label={_('Ask Reading Assistant')}
                   title={_('Ask Reading Assistant')}
-                  className='btn btn-circle btn-contrast size-9 min-h-9 shrink-0'
+                  className='btn btn-circle btn-contrast size-8 min-h-8 shrink-0'
                   disabled={busy || loadingHistory || !conversationId || !question.trim()}
                 >
                   <ArrowUpIcon className='size-4' aria-hidden='true' />
@@ -721,7 +851,7 @@ const ReadingAssistantChat = ({ bookKey, bookId }: { bookKey: string; bookId: nu
           </div>
         </form>
         {error && (
-          <p role='alert' className='text-error text-sm'>
+          <p role='alert' className='text-error px-1 text-xs leading-relaxed'>
             {error}
           </p>
         )}

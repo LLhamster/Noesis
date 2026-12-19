@@ -280,6 +280,17 @@ export const pushReadingAssistantBookState = (book: Book, config: BookConfig): P
   return run;
 };
 
+export const registerReadingAssistantAnnotation = (
+  bookId: number,
+  annotation: AccountReadingAnnotation,
+): void => {
+  const key = cacheKey(bookId);
+  if (!key) return;
+  const entry = getCache(key);
+  entry.remoteById.set(annotation.id, annotation);
+  entry.localToRemoteId.set(`${REMOTE_ID_PREFIX}${annotation.id}`, annotation.id);
+};
+
 export const resetReadingAssistantBookSyncCache = (): void => {
   syncCache.clear();
   pendingPushes.clear();

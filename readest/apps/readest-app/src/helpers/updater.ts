@@ -7,6 +7,7 @@ import { ScrollBarStyle } from '@tauri-apps/api/window';
 import { TranslationFunc } from '@/hooks/useTranslation';
 import { setUpdaterWindowVisible } from '@/components/UpdaterWindow';
 import { isTauriAppPlatform } from '@/services/environment';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import { getAppVersion, isUpdateNewer } from '@/utils/version';
 import {
   CHECK_UPDATE_INTERVAL_SEC,
@@ -95,12 +96,36 @@ export const getNightlyPlatformKey = (
 const fetchManifest = async (fetchFn: FetchFn, url: string): Promise<UpdateManifest | null> => {
   try {
     const res = await fetchFn(url, { connectTimeout: 5000 } as RequestInit);
-    if (!res.ok) return null;
+    if (res.ok === false) return null;
     return (await res.json()) as UpdateManifest;
   } catch (err) {
     console.warn('Failed to fetch update manifest', url, err);
     return null;
   }
+};
+
+export const getBackendUpdaterEndpoint = (): string | null => {
+  const serverUrl = getReadingAssistantSession()?.serverUrl?.trim();
+  if (!serverUrl) return null;
+  return `${serverUrl.replace(/\/+$/, '')}/api/client/updates/latest.json`;
+};
+
+export const getStableUpdaterEndpoints = (): string[] => {
+  const backendEndpoint = getBackendUpdaterEndpoint();
+  return backendEndpoint ? [backendEndpoint, READEST_UPDATER_FILE] : [READEST_UPDATER_FILE];
+};
+
+export const fetchLatestUpdateManifest = async (
+  fetchFn: FetchFn,
+  endpoints: string[] = getStableUpdaterEndpoints(),
+): Promise<{ manifest: UpdateManifest; endpoint: string } | null> => {
+  for (const endpoint of endpoints) {
+    const manifest = await fetchManifest(fetchFn, endpoint);
+    if (manifest?.version && manifest.platforms) {
+      return { manifest, endpoint };
+    }
+  }
+  return null;
 };
 
 // Nightly channel resolution: fetch the nightly + stable manifests, keep only
@@ -174,6 +199,34 @@ export const checkForAppUpdates = async (
     }
 
     if (['macos', 'windows', 'linux'].includes(OS_TYPE)) {
+      const backendEndpoint = getBackendUpdaterEndpoint();
+      if (backendEndpoint) {
+        const platformKey = getNightlyPlatformKey(
+          OS_TYPE,
+          osArch(),
+          Boolean(process.env['NEXT_PUBLIC_PORTABLE_APP']),
+          Boolean((window as { __READEST_IS_APPIMAGE?: boolean }).__READEST_IS_APPIMAGE),
+        );
+        const manifest = await fetchManifest(fetch, backendEndpoint);
+        if (manifest?.version) {
+          const entry = platformKey ? manifest.platforms?.[platformKey] : undefined;
+          const isNewer = Boolean(entry?.url && entry?.signature && isUpdateNewer(manifest.version, getAppVersion()));
+          if (isNewer && platformKey && entry?.url && entry?.signature) {
+            setUpdaterWindowVisible(true, manifest.version, getAppVersion(), true, {
+              endpoint: backendEndpoint,
+              version: manifest.version,
+              notes: manifest.notes,
+              pubDate: manifest.pub_date,
+              platformKey,
+              url: entry.url,
+              signature: entry.signature,
+            });
+            return true;
+          }
+          return false;
+        }
+      }
+
       const update = await check();
       if (update) {
         // Enum ScrollBarStyle is exported as type by tauri, so it cannot be used directly.
@@ -185,8 +238,11 @@ export const checkForAppUpdates = async (
       return !!update;
     } else if (OS_TYPE === 'android') {
       try {
-        const response = await fetch(READEST_UPDATER_FILE, { connectTimeout: 5000 });
-        const data = await response.json();
+        const fetched = await fetchLatestUpdateManifest(fetch);
+        if (!fetched) {
+          throw new Error('Failed to fetch Android update info');
+        }
+        const { manifest: data } = fetched;
         const isNewer = semver.gt(data.version, getAppVersion());
         if (isNewer && getAndroidPlatformKey(osArch()) in data.platforms) {
           setUpdaterWindowVisible(true, data.version!, getAppVersion());

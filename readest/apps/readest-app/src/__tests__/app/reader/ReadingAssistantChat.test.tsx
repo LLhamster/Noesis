@@ -87,6 +87,7 @@ vi.mock('@/services/readingAssistant/userState', () => ({
   createReadingAssistantAnnotation: vi.fn(),
   deleteReadingAssistantAnnotation: vi.fn(),
   updateReadingAssistantAnnotation: vi.fn(),
+  polishReadingAssistantNote: vi.fn(async ({ answer }: { answer: string }) => answer),
 }));
 
 import { showDismissibleHighlight } from '@/app/reader/utils/transientHighlight';

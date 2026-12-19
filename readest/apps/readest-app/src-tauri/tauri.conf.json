@@ -253,6 +253,7 @@
     },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4QzMxOTAwM0Q1MzBGNTcKUldSWEQxTTlBQm5EK0c3STZ1NksrSHkvY2pBc3ByVldrZDlUMWE1VWQ3QjNMeWRyd0F5bFk2SjIK",
+      "dangerousInsecureTransportProtocol": true,
       "endpoints": [
         "https://github.com/LLhamster/Noesis/releases/latest/download/latest.json"
       ]

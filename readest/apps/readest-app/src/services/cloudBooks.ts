@@ -21,6 +21,7 @@ import {
   fetchBackendBookCover,
   listReadingAssistantBooks,
   listRecentReadingAssistantBooks,
+  saveReadingAssistantBookId,
   type ListReadingAssistantBooksOptions,
   type RemoteBook,
 } from '@/services/readingAssistant/library';
@@ -463,6 +464,9 @@ export const openCloudBookOnline = async (
   const hash = await partialMD5(file);
   throwIfAborted(signal);
   check();
+  if (typeof source.bookId === 'number') {
+    saveReadingAssistantBookId(hash, source.bookId);
+  }
   void getCachedCloudCover(source.sourceHash).then(async (existing) => {
     if (existing) return;
     try {
@@ -502,6 +506,9 @@ export const downloadCloudBookToLocal = async (source: CloudShelfBook): Promise<
   check();
   const book = await service.importBook(file, [...library]);
   if (!book) throw new Error('Could not import this book.');
+  if (typeof source.bookId === 'number') {
+    saveReadingAssistantBookId(book.hash, source.bookId);
+  }
   await useLibraryStore.getState().updateBooks(env, [book]);
 };
 

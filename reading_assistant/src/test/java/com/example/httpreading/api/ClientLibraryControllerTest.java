@@ -95,4 +95,18 @@ class ClientLibraryControllerTest {
         assertThat(result.getData().books().get(0).hasProgress()).isTrue();
         assertThat(result.getData().books().get(1).hasProgress()).isFalse();
     }
+
+    @Test
+    void defaultsListPageSizeTo200ForLegacyClientBookResolution() throws Exception {
+        var method = ClientLibraryController.class.getMethod(
+                "list", int.class, int.class, Long.class, String.class, String.class, String.class, Long.class);
+        var pageSizeParam = method.getParameters()[1];
+        var requestParam = pageSizeParam.getAnnotation(org.springframework.web.bind.annotation.RequestParam.class);
+        var maxConstraint = pageSizeParam.getAnnotation(jakarta.validation.constraints.Max.class);
+
+        assertThat(requestParam).isNotNull();
+        assertThat(requestParam.defaultValue()).isEqualTo("200");
+        assertThat(maxConstraint).isNotNull();
+        assertThat(maxConstraint.value()).isEqualTo(200L);
+    }
 }

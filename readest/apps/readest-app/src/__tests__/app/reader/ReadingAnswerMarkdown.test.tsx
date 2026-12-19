@@ -21,8 +21,33 @@ describe('ReadingAnswerMarkdown', () => {
     expect(screen.getByText('CFI').tagName).toBe('CODE');
   });
 
+  it('renders semantic ==highlight== marks, GFM tables, and [!TIP] callout blocks', () => {
+    render(
+      <ReadingAnswerMarkdown
+        content={[
+          '结论：==压抑情绪反而会引发反扑==。',
+          '',
+          '| 维度 | 压抑 | 疏导 |',
+          '| --- | --- | --- |',
+          '| 结果 | 累积爆发 | 逐步缓解 |',
+          '',
+          '> [!TIP] 延伸思考：试着回顾前文关于自律的例子。',
+        ].join('\n')}
+      />,
+    );
+
+    const mark = screen.getByText('压抑情绪反而会引发反扑');
+    expect(mark.tagName).toBe('MARK');
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByText('累积爆发').tagName).toBe('TD');
+    const callout = screen.getByRole('note');
+    expect(callout.textContent).toContain('延伸思考：试着回顾前文关于自律的例子。');
+    expect(callout.textContent).not.toContain('[!TIP]');
+  });
+
   it('strips unclosed trailing inline delimiters while streaming', () => {
     expect(normalizeStreamingMarkdown('正在输出**', true)).toBe('正在输出');
+    expect(normalizeStreamingMarkdown('正在输出==', true)).toBe('正在输出');
     expect(normalizeStreamingMarkdown('正在输出`', true)).toBe('正在输出');
     expect(normalizeStreamingMarkdown('已完成**重点**', false)).toBe('已完成**重点**');
   });

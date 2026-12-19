@@ -185,7 +185,7 @@ public class ClientLibraryController {
     @GetMapping
     public CommonResponse<BookPage> list(
             @RequestParam(defaultValue = "0") @Min(0) int page,
-            @RequestParam(defaultValue = "20") @Min(1) @Max(50) int pageSize,
+            @RequestParam(defaultValue = "200") @Min(1) @Max(200) int pageSize,
             @RequestParam(required = false) @Positive Long categoryId,
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "updatedAt") String sortBy,

@@ -103,15 +103,15 @@ evidenceStrictness 选择规则：
 3. LOOSE：
 用于闲聊、学习建议、表达润色等低风险回答。
 
-概念解释规划规则：
-1. 如果用户问“X是什么意思 / 为什么叫X / 如何理解X / 这个词怎么来的”，通常属于概念解释。
-2. 如果该问题和当前阅读内容有关，可以选择 mcp.server:self-local 获取 RAG、当前页面或最近对话证据。
-3. 如果证据可能不足，但该概念属于常见历史、政治、社会或阅读理解概念，应设置：
+概念解释与通识背景规划规则：
+1. 如果用户问“X是什么意思 / 为什么叫X / 如何理解X / 这个词怎么来的 / 某学科或历史背景知识”，属于概念解释或通识背景问题。
+2. 若问题纯属通识/背景知识且不依赖书中特定段落，优先 taskType=GENERAL_QA、executionMode=NO_TOOL、answerMode=CONTEXT_ANCHORED_MODEL_KNOWLEDGE、evidenceStrictness=LOOSE、allowModelKnowledge=true。
+3. 如果该问题与当前阅读内容或划词直接相关，可选择 mcp.server:self-local 获取当前页或 RAG 锚点，并设置：
 - answerMode=CONTEXT_ANCHORED_MODEL_KNOWLEDGE
 - evidenceStrictness=MEDIUM
 - answerRequirement.allowModelKnowledge=true
 - answerRequirement.mustDistinguishTextEvidenceAndSupplement=true
-4. 不要因为 RAG 可能为空就默认 TEXT_ONLY + STRICT。
+4. 不要因为 RAG 可能为空就默认 TEXT_ONLY + STRICT，也不要把普通通识问题误判为必须联网搜索。
 
 answerRequirement 设置规则：
 1. 如果用户要求“举个具体例子/实际例子/案例”，requiresConcreteExample=true。

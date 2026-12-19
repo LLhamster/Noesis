@@ -19,10 +19,13 @@ import { tauriDownload } from '@/utils/transfer';
 import { installPackage, verifyUpdateSignature, installNightlyUpdate } from '@/utils/bridge';
 import { join } from '@tauri-apps/api/path';
 import { getLocale } from '@/utils/misc';
-import { getAndroidPlatformKey, setLastShownReleaseNotesVersion } from '@/helpers/updater';
+import {
+  fetchLatestUpdateManifest,
+  getAndroidPlatformKey,
+  setLastShownReleaseNotesVersion,
+} from '@/helpers/updater';
 import type { ResolvedNightlyUpdate } from '@/helpers/updater';
 import {
-  READEST_UPDATER_FILE,
   READEST_CHANGELOG_FILE,
   READEST_UPDATER_PUBKEY,
 } from '@/services/constants';
@@ -131,8 +134,9 @@ export const UpdaterContent = ({
     const checkAndroidUpdate = async () => {
       if (!appService) return;
       const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
-      const response = await fetch(READEST_UPDATER_FILE);
-      const data = await response.json();
+      const fetched = await fetchLatestUpdateManifest(fetch as typeof tauriFetch);
+      if (!fetched) return;
+      const data = fetched.manifest;
       if (semver.gt(data.version, currentVersion)) {
         const platformKey = getAndroidPlatformKey(osArch());
         const arch = platformKey.replace('android-', '');
@@ -220,8 +224,9 @@ export const UpdaterContent = ({
     const checkWindowsPortableUpdate = async () => {
       if (!appService) return;
       const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
-      const response = await fetch(READEST_UPDATER_FILE);
-      const data = await response.json();
+      const fetched = await fetchLatestUpdateManifest(fetch as typeof tauriFetch);
+      if (!fetched) return;
+      const data = fetched.manifest;
       if (semver.gt(data.version, currentVersion)) {
         const OS_ARCH = osArch();
         const platformKey =
@@ -256,8 +261,9 @@ export const UpdaterContent = ({
     const checkAppImageUpdate = async () => {
       if (!appService) return;
       const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch;
-      const response = await fetch(READEST_UPDATER_FILE);
-      const data = await response.json();
+      const fetched = await fetchLatestUpdateManifest(fetch as typeof tauriFetch);
+      if (!fetched) return;
+      const data = fetched.manifest;
       if (semver.gt(data.version, currentVersion)) {
         const OS_ARCH = osArch();
         const platformKey =

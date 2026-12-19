@@ -134,14 +134,34 @@ export const resolveReadingAssistantBookId = async (
   if (!targetTitle) return null;
   const targetAuthor = normalizeBookMeta(author);
 
+  const findMatch = (books: RemoteBook[]) =>
+    books.find(
+      (item) =>
+        normalizeBookMeta(item.title) === targetTitle &&
+        (!targetAuthor || !item.author || normalizeBookMeta(item.author) === targetAuthor),
+    ) ?? books.find((item) => normalizeBookMeta(item.title) === targetTitle);
+
+  const rawTitle = (title ?? '').trim();
+  if (rawTitle) {
+    try {
+      const queried = await listReadingAssistantBooks({
+        page: 0,
+        pageSize: 50,
+        query: rawTitle,
+      });
+      const match = findMatch(queried.books);
+      if (match) {
+        saveReadingAssistantBookId(hash, match.id);
+        return match.id;
+      }
+    } catch {
+      // Fall back to paginated listing if query search fails.
+    }
+  }
+
   for (let page = 0; page < 5; page += 1) {
     const result = await listReadingAssistantBooks(page);
-    const match =
-      result.books.find(
-        (item) =>
-          normalizeBookMeta(item.title) === targetTitle &&
-          (!targetAuthor || !item.author || normalizeBookMeta(item.author) === targetAuthor),
-      ) ?? result.books.find((item) => normalizeBookMeta(item.title) === targetTitle);
+    const match = findMatch(result.books);
     if (match) {
       saveReadingAssistantBookId(hash, match.id);
       return match.id;
