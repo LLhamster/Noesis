@@ -175,6 +175,7 @@ export default function CloudCategoryView({
   onSelectCategory,
   onOpenRecentBook,
   onClassifyOther,
+  onReclassifyAll,
   onCreateCategory,
   onUpdateCategory,
   onDeleteCategory,
@@ -188,6 +189,7 @@ export default function CloudCategoryView({
   onSelectCategory: (category: RemoteCategory) => void;
   onOpenRecentBook: (book: CloudShelfBook) => void;
   onClassifyOther: () => Promise<void>;
+  onReclassifyAll?: () => Promise<void>;
   onCreateCategory: (input: { name: string; icon: string }) => Promise<void>;
   onUpdateCategory: (categoryId: number, input: { name: string; icon: string }) => Promise<void>;
   onDeleteCategory: (categoryId: number) => Promise<void>;
@@ -312,6 +314,17 @@ export default function CloudCategoryView({
               <MdAutoAwesome className='h-3.5 w-3.5' aria-hidden='true' />
               {classifying ? 'AI 归类中...' : 'AI 归类其他'}
             </button>
+            {onReclassifyAll && (
+              <button
+                type='button'
+                disabled={disabled || classifying}
+                onClick={() => void onReclassifyAll()}
+                className='btn btn-ghost btn-xs eink-bordered border-base-300/80 hover:bg-base-200 gap-1.5 rounded-full border px-3 text-xs font-medium'
+              >
+                <MdAutoAwesome className='h-3.5 w-3.5' aria-hidden='true' />
+                {classifying ? '重分类中...' : 'AI 全量重分类'}
+              </button>
+            )}
             <button
               type='button'
               disabled={disabled}

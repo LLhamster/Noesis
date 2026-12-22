@@ -1738,6 +1738,146 @@
   }
 }
 
+/* Noe companion robot micro-animations (disabled in e-ink & reduced-motion) */
+@keyframes noe-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.4px);
+  }
+}
+
+@keyframes noe-blink {
+  0%,
+  44%,
+  48%,
+  100% {
+    transform: scaleY(1);
+  }
+  46% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes noe-book-sway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-2.5deg);
+  }
+}
+
+@keyframes noe-magnifier {
+  0%,
+  100% {
+    transform: rotate(-8deg) translate(0px, 0px);
+  }
+  50% {
+    transform: rotate(10deg) translate(1.2px, -1px);
+  }
+}
+
+@keyframes noe-arm-left {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes noe-arm-right {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes noe-sparkle {
+  0%,
+  100% {
+    transform: scale(0.85) rotate(0deg);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.18) rotate(18deg);
+    opacity: 1;
+  }
+}
+
+@keyframes noe-steam {
+  0% {
+    transform: translateY(1.5px);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translateY(-1.2px);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-3px);
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-eink='true']) .noe-anim-float {
+    animation: noe-float 3.2s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  html:not([data-eink='true']) .noe-anim-blink {
+    animation: noe-blink 4.2s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  html:not([data-eink='true']) .noe-anim-book {
+    animation: noe-book-sway 3.6s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center bottom;
+  }
+
+  html:not([data-eink='true']) .noe-anim-magnifier {
+    animation: noe-magnifier 2.1s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: 80% 80%;
+  }
+
+  html:not([data-eink='true']) .noe-anim-arm-left {
+    animation: noe-arm-left 0.9s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: right bottom;
+  }
+
+  html:not([data-eink='true']) .noe-anim-arm-right {
+    animation: noe-arm-right 0.9s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: left bottom;
+  }
+
+  html:not([data-eink='true']) .noe-anim-sparkle {
+    animation: noe-sparkle 1.8s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+
+  html:not([data-eink='true']) .noe-anim-steam {
+    animation: noe-steam 2.4s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+
 /* Tailwind emits `.tabular-nums` as a chain of empty-fallback var() calls over
    @property-registered custom properties. Chromium < 119 treats any
    declaration containing such a var() as invalid at computed-value time

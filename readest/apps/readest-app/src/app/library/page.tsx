@@ -2,6 +2,7 @@
 
 import BookshelvesDialog from './components/BookshelvesDialog';
 import LibraryBookSources, { type LibrarySourceTab } from './components/LibraryBookSources';
+import { NoeDock } from '@/components/companion/NoeDock';
 import { localShelfBooks } from '@/services/cloudBooks';
 
 import clsx from 'clsx';
@@ -2103,6 +2104,12 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         onSourceChange={handleBookSourceChange}
         bottomInset={appService.hasSafeAreaInset ? insets.bottom * 0.33 : 0}
       />
+      {bookSource !== 'thought' && (
+        <NoeDock
+          variant='library'
+          bottomInset={appService.hasSafeAreaInset ? insets.bottom * 0.33 : 0}
+        />
+      )}
       {(loading || isSyncing) && (
         <div className='fixed inset-0 z-50 flex items-center justify-center'>
           <Spinner loading />

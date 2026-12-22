@@ -15,6 +15,7 @@ import {
   createReadingAssistantCategory,
   deleteReadingAssistantCategory,
   listReadingAssistantCategories,
+  reclassifyAllReadingAssistantBooks,
   updateReadingAssistantBookCategory,
   updateReadingAssistantCategory,
   type BookStorageTarget,
@@ -494,6 +495,23 @@ export default function LibraryBookSources({
     }
   }, [classifying, loadAdminOverview]);
 
+  const handleReclassifyAll = useCallback(async () => {
+    if (classifying) return;
+    setClassifying(true);
+    setMessage('正在对全库书籍执行 AI 重新分类，请稍候...');
+    try {
+      const result = await reclassifyAllReadingAssistantBooks();
+      setMessage(
+        `AI 全量重分类完成：处理 ${result.classifiedCount} 本${result.failedCount > 0 ? `，失败 ${result.failedCount} 本` : ''}。`,
+      );
+      await loadAdminOverview();
+    } catch (error: unknown) {
+      setMessage(error instanceof Error ? error.message : 'AI 全量重分类失败。');
+    } finally {
+      setClassifying(false);
+    }
+  }, [classifying, loadAdminOverview]);
+
   const handleCreateCategory = useCallback(
     async (input: { name: string; icon: string }) => {
       await createReadingAssistantCategory(input);
@@ -724,6 +742,7 @@ export default function LibraryBookSources({
                   onSelectCategory={(cat) => selectCategory(cat)}
                   onOpenRecentBook={(book) => void open(book)}
                   onClassifyOther={handleClassifyOther}
+                  onReclassifyAll={handleReclassifyAll}
                   onCreateCategory={handleCreateCategory}
                   onUpdateCategory={handleUpdateCategory}
                   onDeleteCategory={handleDeleteCategory}

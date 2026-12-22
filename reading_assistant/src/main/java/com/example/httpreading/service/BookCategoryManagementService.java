@@ -51,16 +51,26 @@ public class BookCategoryManagementService {
 
     private static final List<DefaultCategorySeed> DEFAULT_SEEDS = List.of(
         new DefaultCategorySeed("文学小说", "book", 10, false),
-        new DefaultCategorySeed("历史传记", "history", 20, false),
-        new DefaultCategorySeed("哲学思想", "sparkles", 30, false),
-        new DefaultCategorySeed("社会纪实", "globe", 40, false),
-        new DefaultCategorySeed("心理认知", "brain", 50, false),
-        new DefaultCategorySeed("商业经管", "chart", 60, false),
-        new DefaultCategorySeed("计算机与科技", "code", 70, false),
-        new DefaultCategorySeed("科学科普", "science", 80, false),
-        new DefaultCategorySeed("个人成长", "briefcase", 90, false),
-        new DefaultCategorySeed("艺术生活", "art", 100, false),
+        new DefaultCategorySeed("科幻奇幻", "sparkles", 12, false),
+        new DefaultCategorySeed("悬疑推理", "star", 14, false),
+        new DefaultCategorySeed("散文随笔", "heart", 16, false),
+        new DefaultCategorySeed("诗词", "music", 18, false),
+        new DefaultCategorySeed("网文", "language", 20, false),
+        new DefaultCategorySeed("漫画绘本", "art", 22, false),
+        new DefaultCategorySeed("历史传记", "history", 30, false),
+        new DefaultCategorySeed("哲学思想", "sparkles", 40, false),
+        new DefaultCategorySeed("社会纪实", "globe", 50, false),
+        new DefaultCategorySeed("心理认知", "brain", 60, false),
+        new DefaultCategorySeed("商业经管", "chart", 70, false),
+        new DefaultCategorySeed("计算机与科技", "code", 80, false),
+        new DefaultCategorySeed("科学科普", "science", 90, false),
+        new DefaultCategorySeed("个人成长", "briefcase", 100, false),
+        new DefaultCategorySeed("艺术生活", "art", 110, false),
         new DefaultCategorySeed(OTHER_CATEGORY_NAME, "folder", 999, true)
+    );
+
+    private static final List<String> FINE_GRAINED_NEW_SEEDS = List.of(
+        "科幻奇幻", "悬疑推理", "散文随笔", "诗词", "网文", "漫画绘本"
     );
 
     private static final Map<String, String> LEGACY_CATEGORY_RENAMES = Map.of(
@@ -139,7 +149,9 @@ public class BookCategoryManagementService {
             categoryRepository.saveAll(seeded);
             legacyCategoriesChecked.set(true);
         } else if (legacyCategoriesChecked.compareAndSet(false, true)) {
-            migrateLegacyDefaultCategoriesIfNeeded(existing);
+            if (!migrateLegacyDefaultCategoriesIfNeeded(existing)) {
+                ensureFineGrainedDefaultCategories(existing);
+            }
         }
         return categoryRepository.findBySystemDefaultTrue()
             .or(() -> categoryRepository.findByName(OTHER_CATEGORY_NAME))
@@ -310,6 +322,15 @@ public class BookCategoryManagementService {
         return classifyBooksWithAi(candidates, other);
     }
 
+    @Transactional
+    public ClassificationResult reclassifyAllVisibleBooksManually() {
+        BookCategory other = ensureOtherCategory();
+        List<Books> candidates = booksRepository
+            .findVisibleAdminBooks(null, false, null, org.springframework.data.domain.Pageable.unpaged())
+            .getContent();
+        return classifyBooksWithAi(candidates, other);
+    }
+
     public boolean isOtherCategory(Long categoryId) {
         if (categoryId == null) {
             return false;
@@ -339,7 +360,13 @@ public class BookCategoryManagementService {
             int end = Math.min(start + AI_BATCH_SIZE, candidates.size());
             List<Books> batch = candidates.subList(start, end);
             String booksText = batch.stream()
-                .map(book -> book.getId() + ": " + (book.getTitle() == null ? "未命名书籍" : book.getTitle().trim()))
+                .map(book -> {
+                    String t = book.getTitle() == null ? "未命名书籍" : book.getTitle().trim();
+                    String a = book.getAuthor() == null ? "" : book.getAuthor().trim();
+                    return a.isEmpty() || "未知作者".equals(a)
+                        ? book.getId() + ": " + t
+                        : book.getId() + ": " + t + "（" + a + "）";
+                })
                 .collect(Collectors.joining("\n"));
             try {
                 String prompt = PromptTemplates.render(
@@ -411,14 +438,14 @@ public class BookCategoryManagementService {
         }
     }
 
-    private void migrateLegacyDefaultCategoriesIfNeeded(List<BookCategory> existing) {
+    private boolean migrateLegacyDefaultCategoriesIfNeeded(List<BookCategory> existing) {
         boolean hasLegacyEnglish = existing.stream()
             .anyMatch(cat -> LEGACY_ENGLISH_CATEGORY.equals(cat.getName()));
         long legacyRenameHits = existing.stream()
             .filter(cat -> LEGACY_CATEGORY_RENAMES.containsKey(cat.getName()))
             .count();
         if (!hasLegacyEnglish && legacyRenameHits < 3) {
-            return;
+            return false;
         }
         LocalDateTime now = LocalDateTime.now();
         Map<String, BookCategory> byName = new LinkedHashMap<>();
@@ -490,11 +517,52 @@ public class BookCategoryManagementService {
         if (!missingSeeds.isEmpty()) {
             categoryRepository.saveAll(missingSeeds);
         }
+        return true;
+    }
+
+    private void ensureFineGrainedDefaultCategories(List<BookCategory> current) {
+        Map<String, BookCategory> byName = new LinkedHashMap<>();
+        for (BookCategory cat : current) {
+            byName.put(cat.getName(), cat);
+        }
+        Map<String, DefaultCategorySeed> seedByName = new LinkedHashMap<>();
+        for (DefaultCategorySeed seed : DEFAULT_SEEDS) {
+            seedByName.put(seed.name(), seed);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        List<BookCategory> toSave = new ArrayList<>();
+        for (String name : FINE_GRAINED_NEW_SEEDS) {
+            if (!byName.containsKey(name)) {
+                DefaultCategorySeed seed = seedByName.get(name);
+                if (seed != null) {
+                    BookCategory created = new BookCategory();
+                    created.setName(seed.name());
+                    created.setIcon(seed.icon());
+                    created.setSortOrder(seed.sortOrder());
+                    created.setSystemDefault(false);
+                    created.setCreatedAt(now);
+                    created.setUpdatedAt(now);
+                    toSave.add(created);
+                }
+            }
+        }
+        // Keep default categories cleanly ordered so literary genres stay grouped together
+        for (BookCategory cat : current) {
+            DefaultCategorySeed seed = seedByName.get(cat.getName());
+            if (seed != null && (cat.getSortOrder() == null || cat.getSortOrder() != seed.sortOrder())) {
+                cat.setSortOrder(seed.sortOrder());
+                cat.setUpdatedAt(now);
+                toSave.add(cat);
+            }
+        }
+        if (!toSave.isEmpty()) {
+            categoryRepository.saveAll(toSave);
+        }
     }
 
     private void syncProfileDomainIfAllowed(Books book, String categoryName, LocalDateTime now) {
-        if (bookCategoryService != null && bookCategoryService.isAllowed(categoryName)) {
-            book.setDomain(categoryName);
+        if (categoryName != null && !categoryName.isBlank()) {
+            book.setDomain(categoryName.trim());
             book.setDomainUpdatedAt(now);
         }
     }

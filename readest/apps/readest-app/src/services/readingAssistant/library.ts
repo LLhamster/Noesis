@@ -340,6 +340,21 @@ export const classifyOtherReadingAssistantBooks = async (): Promise<ClassifyOthe
   };
 };
 
+export const reclassifyAllReadingAssistantBooks = async (): Promise<ClassifyOtherResult> => {
+  const response = await request('/api/client/categories/reclassify-all', {}, undefined, 'POST');
+  const envelope: unknown = await response.json();
+  if (!isRecord(envelope) || envelope['code'] !== 0 || !isRecord(envelope['data'])) {
+    throw new ReadingAssistantError('Could not reclassify all books');
+  }
+  const data = envelope['data'];
+  return {
+    totalCandidates: typeof data['totalCandidates'] === 'number' ? data['totalCandidates'] : 0,
+    classifiedCount: typeof data['classifiedCount'] === 'number' ? data['classifiedCount'] : 0,
+    movedCount: typeof data['movedCount'] === 'number' ? data['movedCount'] : 0,
+    failedCount: typeof data['failedCount'] === 'number' ? data['failedCount'] : 0,
+  };
+};
+
 export const updateReadingAssistantBookCategory = async (
   bookId: number,
   categoryId: number,

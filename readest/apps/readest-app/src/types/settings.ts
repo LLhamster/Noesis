@@ -510,6 +510,8 @@ export interface SystemSettings {
   savedBookCoverForLockScreenPath: string;
   telemetryEnabled: boolean;
   discordRichPresenceEnabled: boolean;
+  /** Show the Noe reading companion robot in library and reader. Defaults to true when unset. */
+  noeCompanionEnabled?: boolean;
   bookshelves?: BookshelfState;
   libraryViewMode: LibraryViewModeType;
   librarySortBy: LibrarySortByType;

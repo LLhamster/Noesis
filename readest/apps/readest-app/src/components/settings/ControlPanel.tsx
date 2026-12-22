@@ -96,6 +96,9 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
   const [allowScript, setAllowScript] = useState(viewSettings.allowScript);
   const [isNightlyChannel, setIsNightlyChannel] = useState(settings.updateChannel === 'nightly');
   const [isTelemetryEnabled, setIsTelemetryEnabled] = useState(settings.telemetryEnabled);
+  const [noeCompanionEnabled, setNoeCompanionEnabled] = useState(
+    settings.noeCompanionEnabled ?? true,
+  );
 
   const resetToDefaults = useResetViewSettings();
   const pageTurnerResetRef = useRef<() => void>(() => {});
@@ -737,6 +740,20 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
           checked={allowScript}
           disabled={bookData?.book?.format !== 'EPUB'}
           onChange={() => setAllowScript(!allowScript)}
+        />
+      </BoxedList>
+
+      <BoxedList title={_('Reading Companion')} data-setting-id='settings.control.noeCompanion'>
+        <SettingsSwitchRow
+          label={_('Enable Noe Companion')}
+          description={_('Light reading nudges and book-picking buddy')}
+          checked={noeCompanionEnabled}
+          onChange={() => {
+            const next = !noeCompanionEnabled;
+            setNoeCompanionEnabled(next);
+            void saveSysSettings(envConfig, 'noeCompanionEnabled', next);
+          }}
+          data-setting-id='settings.control.noeCompanionEnabled'
         />
       </BoxedList>
 

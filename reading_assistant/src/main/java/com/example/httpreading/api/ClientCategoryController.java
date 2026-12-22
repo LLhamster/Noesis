@@ -85,6 +85,13 @@ public class ClientCategoryController {
         return CommonResponse.success(categoryManagementService.classifyOtherCategoryBooksManually());
     }
 
+    @PostMapping("/reclassify-all")
+    public CommonResponse<ClassificationResult> reclassifyAll(
+            @RequestAttribute(JwtAuthFilter.ATTR_USER_ID) Long userId) {
+        requireAdmin(userId);
+        return CommonResponse.success(categoryManagementService.reclassifyAllVisibleBooksManually());
+    }
+
     private void requireAdmin(Long userId) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean hasAdminRole = auth != null && auth.getAuthorities().stream()
