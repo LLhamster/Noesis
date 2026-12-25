@@ -70,6 +70,11 @@ http-reading:
     root: ${HTTP_READING_STORAGE_ROOT:${user.home}/.http-reading}
   cache:
     max-bytes: ${HTTP_READING_CACHE_MAX_BYTES:10737418240}
+  updates:
+    github-repo: ${UPDATES_GITHUB_REPO:LLhamster/Noesis}
+    cache-ttl-seconds: ${UPDATES_CACHE_TTL_SECONDS:300}
+    prewarm-enabled: ${UPDATES_PREWARM_ENABLED:true}
+    prewarm-platforms: ${UPDATES_PREWARM_PLATFORMS:windows-x86_64,darwin-aarch64,android-arm64}
   cloud:
     proxy-host: ${CLOUD_PROXY_HOST:}
     proxy-port: ${CLOUD_PROXY_PORT:0}

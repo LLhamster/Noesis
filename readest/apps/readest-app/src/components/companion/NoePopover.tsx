@@ -184,7 +184,7 @@ export const NoePopover: React.FC<NoePopoverProps> = ({ librarySnapshots, onClos
   const findCloudBook = (item: NoeRecommendationItem): CloudShelfBook | null =>
     resolveNoeCloudBookTarget(item, {
       isAdmin,
-      cachedShelf: getCachedCloudBookshelf() ?? [],
+      cachedShelf: isAdmin ? [] : (getCachedCloudBookshelf() ?? []),
     });
 
   const canOpenBook = (item: NoeRecommendationItem): boolean => {
@@ -232,7 +232,8 @@ export const NoePopover: React.FC<NoePopoverProps> = ({ librarySnapshots, onClos
       openBookHashInReader(opened.hash);
     } catch (err) {
       console.warn('[Noe] failed to open cloud book:', err);
-      flashHint('云端书籍加载失败，请稍后再试');
+      const detail = err instanceof Error && err.message ? `（${err.message}）` : '';
+      flashHint(`云端书籍加载失败，请稍后再试${detail}`);
     } finally {
       setOpeningKey(null);
     }

@@ -153,7 +153,11 @@ export const listDriveBookFiles = async (
 };
 
 export const getCachedCloudBookshelf = (): CloudShelfBook[] | undefined => {
-  const account = useSettingsStore.getState().settings.googleDrive?.accountLabel;
+  const raSession = getReadingAssistantSession();
+  const adminMode = raSession?.role === 'ADMIN';
+  const account = adminMode
+    ? `admin:${raSession.username}`
+    : useSettingsStore.getState().settings.googleDrive?.accountLabel;
   if (!account || (typeof navigator !== 'undefined' && navigator.onLine === false))
     return undefined;
   const cache = getCloudBooksMemory(account);

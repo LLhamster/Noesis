@@ -11,6 +11,11 @@
 - **客户端（`readest/`）**：Next.js + Tauri 阅读器约定、测试命令、设计原语与墨水屏（`[data-eink='true']`）规范见 [readest/apps/readest-app/AGENTS.md](readest/apps/readest-app/AGENTS.md)。
 - **后端（`reading_assistant/`）**：Spring Boot 3（Java 17）模块职责、运行栈与提示词模板约定见 [reading_assistant/README.md](reading_assistant/README.md)。
 
+## 后端部署约定
+
+- 当前后端服务器部署在**本地**，采用 **Docker**（[reading_assistant/docker-compose.yml](reading_assistant/docker-compose.yml)）方式运行。
+- 修改后端代码后，需在 `reading_assistant/` 目录下使用本地 Compose 项目名原地重建并重启 `app` 容器（保留数据库与向量卷）：`docker compose -p reading_assistant up -d --build --no-deps app`。
+
 ## 版本与蓝图迁移说明
 
 - `v0.0.4`–`v0.3.20` 的历史迭代记录保留在 [reading_assistant/CHANGELOG.md](reading_assistant/CHANGELOG.md) 与 [readest/docs/reading-assistant/](readest/docs/reading-assistant/)，当前已交付基线标记见 [reading_assistant/VERSION](reading_assistant/VERSION)。

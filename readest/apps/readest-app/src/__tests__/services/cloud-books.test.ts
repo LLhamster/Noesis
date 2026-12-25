@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 import type { Book } from '@/types/book';
 import {
+  getCachedCloudBookshelf,
   loadCloudBookshelf,
   openCloudBookOnline,
   downloadCloudBookToLocal,
@@ -10,6 +11,7 @@ import {
   clearCloudBooksCache,
   loadCloudBookCover,
 } from '@/services/cloudBooks';
+import { getCloudBooksMemory, isCurrentCloudBooksMemory } from '@/services/cloudBooksMemory';
 import {
   getCloudReadingSession,
   invalidateCloudReadingSessions,
@@ -371,4 +373,25 @@ it('skips uploading to Google Drive when a book with the same title and author a
   await uploadLocalBookToCloud(book);
   expect(state.writeBinary).not.toHaveBeenCalled();
   expect(state.writeText).not.toHaveBeenCalled();
+});
+
+it('does not clobber admin cloudBooksMemory when getCachedCloudBookshelf runs while googleDrive accountLabel is set', () => {
+  localStorage.setItem(
+    'readest-reading-assistant-session',
+    JSON.stringify({
+      serverUrl: 'http://localhost:8090',
+      token: 'tok',
+      userId: 4,
+      username: 'admin',
+      role: 'ADMIN',
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    }),
+  );
+  try {
+    const adminCache = getCloudBooksMemory('admin:admin');
+    getCachedCloudBookshelf();
+    expect(isCurrentCloudBooksMemory(adminCache)).toBe(true);
+  } finally {
+    localStorage.removeItem('readest-reading-assistant-session');
+  }
 });
