@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/utils/supabase', () => ({ supabase: {} }));
+
 vi.mock('@/services/readingAssistant/client', () => ({
   getReadingAssistantSession: () => null,
   fetchWithReadingAssistantAuth: vi.fn(),
 }));
 
 import { buildLocalFallbackRecommendation } from '@/services/readingAssistant/companion';
+import { resolveNoeCloudBookTarget } from '@/components/companion/NoePopover';
 
 describe('buildLocalFallbackRecommendation', () => {
   const books = [
@@ -32,5 +35,59 @@ describe('buildLocalFallbackRecommendation', () => {
     const res = buildLocalFallbackRecommendation(books, 'BOOKSHELF_ONLY', '翻翻搁置的书');
     expect(res.recommendations[0]?.title).toBe('乡土中国');
     expect(res.recommendations[0]?.statusBadge).toBe('在读 35%');
+  });
+});
+
+describe('resolveNoeCloudBookTarget', () => {
+  it('preserves bookId for admin even when stale Google Drive cache has same title without bookId', () => {
+    const staleDriveEntry = {
+      sourceHash: 'a'.repeat(32),
+      path: `/Readest/books/${'a'.repeat(32)}/置身事内.epub`,
+      name: '置身事内.epub',
+      title: '置身事内',
+      author: '兰小欢',
+    };
+    const target = resolveNoeCloudBookTarget(
+      {
+        source: 'BOOKSHELF',
+        bookId: 205,
+        title: '置身事内',
+        author: '兰小欢',
+        reason: '好读',
+        format: 'epub',
+      },
+      { isAdmin: true, cachedShelf: [staleDriveEntry] },
+    );
+
+    expect(target).not.toBeNull();
+    expect(target?.bookId).toBe(205);
+    expect(target?.path).toMatch(/^\/Readest\/books\/[a-f0-9]{32}\/.+\.epub$/i);
+  });
+
+  it('uses real cloudDrivePath for non-admin without fabricating fake padded bookId path', () => {
+    const validPath = `/Readest/books/${'b'.repeat(32)}/book.epub`;
+    const withDrivePath = resolveNoeCloudBookTarget(
+      {
+        source: 'BOOKSHELF',
+        bookId: 42,
+        title: '乡土中国',
+        reason: '经典',
+        cloudDrivePath: validPath,
+      },
+      { isAdmin: false, cachedShelf: [] },
+    );
+    expect(withDrivePath?.path).toBe(validPath);
+    expect(withDrivePath?.sourceHash).toBe('b'.repeat(32));
+
+    const withoutDrivePath = resolveNoeCloudBookTarget(
+      {
+        source: 'BOOKSHELF',
+        bookId: 42,
+        title: '乡土中国',
+        reason: '经典',
+      },
+      { isAdmin: false, cachedShelf: [] },
+    );
+    expect(withoutDrivePath).toBeNull();
   });
 });

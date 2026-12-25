@@ -77,6 +77,28 @@ class BookFileDownloadServiceTest {
             .hasMessageContaining("没有可下载");
     }
 
+    @Test
+    void fallsBackToCloudCacheWhenSourceFilePathIsMissing() {
+        BookCacheService cacheService = mock(BookCacheService.class);
+        BookFileDownloadService serviceWithCache =
+            new BookFileDownloadService(booksService, storageService, cacheService);
+        Books book = book(12L, null, "云端旧书.epub");
+        book.setCloudDrivePath("/Readest/books/0123456789abcdef0123456789abcdef/cloud.epub");
+        Path cachedPath = Path.of("/tmp/cache/books/12/original.epub");
+        when(booksService.getBooks(12L)).thenReturn(book);
+        when(cacheService.getOrFetchCachedBook(book))
+            .thenReturn(new DocumentStorageService.StoredSourceFile(
+                cachedPath, "application/epub+zip", 128));
+
+        BookFileDownloadService.BookFileDownload download = serviceWithCache.getDownload(12L, true);
+
+        assertThat(download.path()).isEqualTo(cachedPath);
+        assertThat(download.filename()).isEqualTo("云端旧书.epub");
+        assertThat(download.contentLength()).isEqualTo(128);
+        assertThat(download.entityTag()).isEqualTo("\"cloud-12-128\"");
+        verify(cacheService).getOrFetchCachedBook(book);
+    }
+
     private Books book(Long id, String sourcePath, String originalName) {
         Books book = new Books();
         book.setId(id);

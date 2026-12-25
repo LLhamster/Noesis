@@ -33,7 +33,20 @@ public final class CompanionDtos {
             String title,
             String author,
             String statusBadge,
-            String reason) {}
+            String reason,
+            String cloudDrivePath,
+            String format) {
+        public RecommendationItem(
+                String source,
+                Long bookId,
+                String bookHash,
+                String title,
+                String author,
+                String statusBadge,
+                String reason) {
+            this(source, bookId, bookHash, title, author, statusBadge, reason, null, null);
+        }
+    }
 
     public record RecommendResponse(
             String reply,

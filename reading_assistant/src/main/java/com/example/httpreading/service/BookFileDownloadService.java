@@ -43,14 +43,20 @@ public class BookFileDownloadService {
             throw ErrorCode.FORBIDDEN.toException("仅管理员可访问后端书库");
         }
 
-        if (book.getSourceFilePath() == null || book.getSourceFilePath().isBlank()) {
-            throw ErrorCode.RESOURCE_NOT_FOUND.toException("该书没有可下载的原始文件");
-        }
-        DocumentStorageService.StoredSourceFile source =
-                documentStorageService.readBookSource(bookId, book.getSourceFilePath());
+        DocumentStorageService.StoredSourceFile source;
         String sourceHash = book.getSourceHash();
-        if (sourceHash == null || sourceHash.isBlank()) {
-            sourceHash = documentStorageService.sha256(book.getSourceFilePath());
+        if (book.getSourceFilePath() != null && !book.getSourceFilePath().isBlank()) {
+            source = documentStorageService.readBookSource(bookId, book.getSourceFilePath());
+            if (sourceHash == null || sourceHash.isBlank()) {
+                sourceHash = documentStorageService.sha256(book.getSourceFilePath());
+            }
+        } else if (book.getCloudDrivePath() != null && !book.getCloudDrivePath().isBlank() && bookCacheService != null) {
+            source = bookCacheService.getOrFetchCachedBook(book);
+            if (sourceHash == null || sourceHash.isBlank()) {
+                sourceHash = "cloud-" + bookId + "-" + source.contentLength();
+            }
+        } else {
+            throw ErrorCode.RESOURCE_NOT_FOUND.toException("该书没有可下载的原始文件");
         }
 
         return new BookFileDownload(

@@ -13,12 +13,18 @@ import {
 
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useLibraryStore } from '@/store/libraryStore';
+import { useSettingsStore } from '@/store/settingsStore';
 import {
   getCachedCloudBookshelf,
+  loadCloudBookshelf,
   openCloudBookOnline,
+  remoteBookToCloudShelfBook,
   type CloudShelfBook,
 } from '@/services/cloudBooks';
+import { getReadingAssistantSession } from '@/services/readingAssistant/client';
 import { requestNoeRecommendation } from '@/services/readingAssistant/companion';
+import { getReadingAssistantBookId } from '@/services/readingAssistant/library';
+import { eventDispatcher } from '@/utils/event';
 import { navigateToReader } from '@/utils/nav';
 import { NoeAvatar } from './NoeAvatar';
 import { useNoeStore } from './noeStore';
@@ -38,12 +44,101 @@ const MODE_OPTIONS: Array<{ value: NoeRecommendMode; label: string }> = [
 
 const QUICK_MOOD_TAGS = ['只有 15 分钟', '想看点轻松的', '翻翻搁置的书', '换换口味'];
 
+const CLOUD_DRIVE_PATH_RE = /^\/Readest\/books\/([a-f0-9]{32})\/([^/\\\x00-\x1f]+\.(epub|pdf))$/i;
+
 const normalizeTitle = (value: string | null | undefined): string =>
-  (value ?? '').trim().toLowerCase();
+  (value ?? '')
+    .trim()
+    .replace(/^《|》$/g, '')
+    .trim()
+    .toLowerCase();
+
+const parseNumericBookId = (bookId?: string | number | null): number | null => {
+  if (typeof bookId === 'number') {
+    return Number.isInteger(bookId) && bookId > 0 ? bookId : null;
+  }
+  if (typeof bookId === 'string' && /^\d+$/.test(bookId)) {
+    const parsed = Number(bookId);
+    return parsed > 0 ? parsed : null;
+  }
+  return null;
+};
+
+const matchCloudShelfBook = (
+  shelf: CloudShelfBook[],
+  item: NoeRecommendationItem,
+  numericId: number | null,
+): CloudShelfBook | null => {
+  if (numericId !== null) {
+    const byId = shelf.find((c) => c.bookId === numericId);
+    if (byId) return byId;
+  }
+  if (item.cloudDrivePath) {
+    const byPath = shelf.find((c) => c.path === item.cloudDrivePath);
+    if (byPath) return byPath;
+  }
+  const byHashOrTitle = shelf.find(
+    (c) =>
+      (item.bookHash && c.sourceHash === item.bookHash) ||
+      normalizeTitle(c.title) === normalizeTitle(item.title),
+  );
+  return byHashOrTitle ?? null;
+};
+
+export const resolveNoeCloudBookTarget = (
+  item: NoeRecommendationItem,
+  options: {
+    isAdmin: boolean;
+    cachedShelf: CloudShelfBook[];
+  },
+): CloudShelfBook | null => {
+  const numericId = parseNumericBookId(item.bookId);
+
+  if (options.isAdmin && numericId !== null) {
+    // Admin cloud books download from `/api/client/books/{bookId}/file`; never let an
+    // un-ID'd persisted Google Drive cache entry strip `bookId` and break backend download.
+    const matched = matchCloudShelfBook(options.cachedShelf, item, numericId);
+    if (matched?.bookId === numericId) {
+      return matched;
+    }
+    const format = item.format?.toLowerCase() === 'pdf' ? 'pdf' : 'epub';
+    return remoteBookToCloudShelfBook({
+      id: numericId,
+      title: item.title,
+      author: item.author ?? null,
+      format,
+      ...(item.cloudDrivePath ? { cloudDrivePath: item.cloudDrivePath } : {}),
+    });
+  }
+
+  const matched = matchCloudShelfBook(options.cachedShelf, item, numericId);
+  if (matched) return matched;
+
+  if (item.cloudDrivePath) {
+    const driveMatch = CLOUD_DRIVE_PATH_RE.exec(item.cloudDrivePath);
+    if (driveMatch) {
+      const sourceHash = driveMatch[1]!;
+      const name = driveMatch[2]!;
+      return {
+        sourceHash,
+        path: item.cloudDrivePath,
+        name,
+        title: item.title,
+        author: item.author ?? '',
+        coverPath: `/Readest/books/${sourceHash}/cover.png`,
+        ...(numericId !== null ? { bookId: numericId } : {}),
+      };
+    }
+  }
+
+  return null;
+};
 
 export const NoePopover: React.FC<NoePopoverProps> = ({ librarySnapshots, onClose, onHideNoe }) => {
   const router = useAppRouter();
   const library = useLibraryStore((s) => s.library);
+  const googleDriveAccount = useSettingsStore((s) => s.settings.googleDrive?.accountLabel);
+  const isAdmin = getReadingAssistantSession()?.role === 'ADMIN';
   const mood = useNoeStore((s) => s.mood);
   const recommendMode = useNoeStore((s) => s.recommendMode);
   const turns = useNoeStore((s) => s.turns);
@@ -75,85 +170,66 @@ export const NoePopover: React.FC<NoePopoverProps> = ({ librarySnapshots, onClos
     }
   };
 
-  const findLocalBook = (title: string, bookHash?: string | null) =>
-    library.find(
+  const findLocalBook = (item: NoeRecommendationItem) => {
+    const numericId = parseNumericBookId(item.bookId);
+    return library.find(
       (b) =>
         !b.deletedAt &&
-        ((bookHash && b.hash === bookHash) || normalizeTitle(b.title) === normalizeTitle(title)),
+        ((item.bookHash && b.hash === item.bookHash) ||
+          (numericId !== null && getReadingAssistantBookId(b.hash) === numericId) ||
+          normalizeTitle(b.title) === normalizeTitle(item.title)),
     );
-
-  const findCloudBook = (
-    title: string,
-    bookId?: string | number | null,
-    bookHash?: string | null,
-    author?: string | null,
-  ): CloudShelfBook | null => {
-    const cached = getCachedCloudBookshelf() ?? [];
-    const byId =
-      typeof bookId === 'number' || (typeof bookId === 'string' && /^\d+$/.test(bookId))
-        ? cached.find((c) => c.bookId === Number(bookId))
-        : undefined;
-    if (byId) return byId;
-
-    const byHashOrTitle = cached.find(
-      (c) =>
-        (bookHash && c.sourceHash === bookHash) ||
-        normalizeTitle(c.title) === normalizeTitle(title),
-    );
-    if (byHashOrTitle) return byHashOrTitle;
-
-    const numericId =
-      typeof bookId === 'number'
-        ? bookId
-        : typeof bookId === 'string' && /^\d+$/.test(bookId)
-          ? Number(bookId)
-          : null;
-    if (numericId && numericId > 0) {
-      // `readCloudBook` validates `/Readest/books/[a-f0-9]{32}/...epub` strictly;
-      // backend `sourceHash` may be 64-char SHA-256, so only reuse it if it is 32-char hex.
-      const sourceHash =
-        bookHash && /^[a-f0-9]{32}$/i.test(bookHash)
-          ? bookHash.toLowerCase()
-          : String(numericId).padStart(32, '0');
-      const safeTitle = (title || `book-${numericId}`).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
-      const name = `${safeTitle}.epub`;
-      return {
-        sourceHash,
-        path: `/Readest/books/${sourceHash}/${name}`,
-        name,
-        title,
-        author: author ?? '',
-        coverPath: `/Readest/books/${sourceHash}/cover.png`,
-        bookId: numericId,
-      };
-    }
-    return null;
   };
 
+  const findCloudBook = (item: NoeRecommendationItem): CloudShelfBook | null =>
+    resolveNoeCloudBookTarget(item, {
+      isAdmin,
+      cachedShelf: getCachedCloudBookshelf() ?? [],
+    });
+
   const canOpenBook = (item: NoeRecommendationItem): boolean => {
-    if (findLocalBook(item.title, item.bookHash)) return true;
-    if (findCloudBook(item.title, item.bookId, item.bookHash, item.author)) return true;
+    if (findLocalBook(item)) return true;
+    if (findCloudBook(item)) return true;
+    if (!isAdmin && item.source === 'BOOKSHELF' && googleDriveAccount) return true;
     return false;
+  };
+
+  const openBookHashInReader = (bookHash: string) => {
+    onClose();
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/reader')) {
+      eventDispatcher.dispatch('open-book-in-reader', { bookHash });
+      return;
+    }
+    navigateToReader(router, [bookHash]);
   };
 
   const handleOpenBook = async (key: string, item: NoeRecommendationItem) => {
     if (openingKey) return;
-    const localTarget = findLocalBook(item.title, item.bookHash);
+    const localTarget = findLocalBook(item);
     if (localTarget) {
-      onClose();
-      navigateToReader(router, [localTarget.hash]);
+      openBookHashInReader(localTarget.hash);
       return;
     }
-    const cloudTarget = findCloudBook(item.title, item.bookId, item.bookHash, item.author);
-    if (!cloudTarget) {
+    let cloudTarget = findCloudBook(item);
+    if (!cloudTarget && !(!isAdmin && item.source === 'BOOKSHELF' && !!googleDriveAccount)) {
       flashHint('当前书架未找到该书文件');
       return;
     }
     setOpeningKey(key);
     try {
+      if (!cloudTarget && !isAdmin && googleDriveAccount) {
+        const freshShelf = await loadCloudBookshelf(false);
+        cloudTarget = resolveNoeCloudBookTarget(item, {
+          isAdmin: false,
+          cachedShelf: freshShelf,
+        });
+      }
+      if (!cloudTarget) {
+        flashHint('当前书架未找到该书文件');
+        return;
+      }
       const opened = await openCloudBookOnline(cloudTarget);
-      onClose();
-      navigateToReader(router, [opened.hash]);
+      openBookHashInReader(opened.hash);
     } catch (err) {
       console.warn('[Noe] failed to open cloud book:', err);
       flashHint('云端书籍加载失败，请稍后再试');

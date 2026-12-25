@@ -236,7 +236,9 @@ public class NoeCompanionService {
         }
 
         // 3. Cloud library books visible to admin (full unpaged catalog — no fixed book-count cap)
-        if (isCurrentUserAdmin(userId)) {
+        boolean isAdmin = isCurrentUserAdmin(userId);
+        Set<Long> adminVisibleIds = new HashSet<>();
+        if (isAdmin) {
             Page<Books> cloudPage = booksRepository.findVisibleAdminBooks(
                     null,
                     false,
@@ -245,9 +247,34 @@ public class NoeCompanionService {
             if (cloudPage != null && cloudPage.getContent() != null) {
                 for (Books book : cloudPage.getContent()) {
                     if (book != null && book.getId() != null) {
+                        adminVisibleIds.add(book.getId());
                         booksById.putIfAbsent(book.getId(), book);
                     }
                 }
+            }
+        }
+
+        // Deduplicate DB books by normalized title: prefer entries with local sourceFilePath
+        // (or returned by findVisibleAdminBooks), then cloudDrivePath, while inheriting reading
+        // progress from duplicate history rows.
+        Map<String, Books> preferredByTitle = new LinkedHashMap<>();
+        Map<String, Reading> bestReadingByTitle = new HashMap<>();
+        for (Books book : booksById.values()) {
+            if (book.getTitle() == null || book.getTitle().isBlank()) {
+                continue;
+            }
+            String titleKey = normalizeTitleKey(book.getTitle());
+            Reading reading = readingByBookId.get(book.getId());
+            if (reading != null) {
+                bestReadingByTitle.merge(titleKey, reading, NoeCompanionService::pickMoreRecentReading);
+            }
+            int rank = readabilityRank(book, adminVisibleIds);
+            if (isAdmin && rank == 0) {
+                continue;
+            }
+            Books existing = preferredByTitle.get(titleKey);
+            if (existing == null || rank > readabilityRank(existing, adminVisibleIds)) {
+                preferredByTitle.put(titleKey, book);
             }
         }
 
@@ -257,13 +284,15 @@ public class NoeCompanionService {
         List<BookshelfCandidate> result = new ArrayList<>();
         Set<String> seenTitles = new HashSet<>();
 
-        for (Books book : booksById.values()) {
-            if (book.getTitle() == null || book.getTitle().isBlank()) {
-                continue;
-            }
+        for (Map.Entry<String, Books> entry : preferredByTitle.entrySet()) {
+            String titleKey = entry.getKey();
+            Books book = entry.getValue();
             String title = book.getTitle().trim();
-            seenTitles.add(title.toLowerCase(Locale.ROOT));
+            seenTitles.add(titleKey);
             Reading reading = readingByBookId.get(book.getId());
+            if (reading == null) {
+                reading = bestReadingByTitle.get(titleKey);
+            }
             int progressPct = 0;
             long idleDays = 0;
             if (reading != null) {
@@ -282,6 +311,9 @@ public class NoeCompanionService {
             String statusBadge = deriveStatusBadge(progressPct, idleDays);
             int queryScore = scoreQueryMatch(
                     title, safeTrim(book.getAuthor()), categoryName, safeTrim(book.getIntro()), queryTokens);
+            String format = (book.getSourceFormat() != null && !book.getSourceFormat().isBlank())
+                    ? book.getSourceFormat().trim().toLowerCase(Locale.ROOT)
+                    : "epub";
             result.add(new BookshelfCandidate(
                     book.getId(),
                     book.getSourceHash(),
@@ -291,7 +323,9 @@ public class NoeCompanionService {
                     progressPct,
                     idleDays,
                     statusBadge,
-                    queryScore));
+                    queryScore,
+                    book.getCloudDrivePath(),
+                    format));
         }
 
         // 4. Merge device-local books sent by the client (deduplicated by title against cloud catalog)
@@ -299,7 +333,7 @@ public class NoeCompanionService {
             for (LocalBookInput local : localBooks) {
                 if (local == null || local.title() == null || local.title().isBlank()) continue;
                 String title = local.title().trim();
-                String key = title.toLowerCase(Locale.ROOT);
+                String key = normalizeTitleKey(title);
                 if (!seenTitles.add(key)) continue;
                 int progressPct = local.progressPercent() == null
                         ? 0
@@ -316,7 +350,9 @@ public class NoeCompanionService {
                         progressPct,
                         idleDays,
                         deriveStatusBadge(progressPct, idleDays),
-                        queryScore));
+                        queryScore,
+                        null,
+                        null));
             }
         }
 
@@ -432,8 +468,8 @@ public class NoeCompanionService {
             if (c.bookId() != null) {
                 byId.put(c.bookId(), c);
             }
-            String key = c.title().toLowerCase(Locale.ROOT);
-            byTitle.put(key, c);
+            String key = normalizeTitleKey(c.title());
+            byTitle.putIfAbsent(key, c);
             shelfTitles.add(key);
         }
 
@@ -446,7 +482,7 @@ public class NoeCompanionService {
                 if (obj == null) continue;
                 String title = safeTrim(obj.optString("title", ""));
                 if (title.isEmpty()) continue;
-                String titleKey = title.toLowerCase(Locale.ROOT);
+                String titleKey = normalizeTitleKey(title);
                 if (!seenTitles.add(titleKey)) continue;
 
                 String rawSource = safeTrim(obj.optString("source", "")).toUpperCase(Locale.ROOT);
@@ -456,9 +492,10 @@ public class NoeCompanionService {
                 if (rawBookId != null && rawBookId <= 0) {
                     rawBookId = null;
                 }
-                BookshelfCandidate matched = rawBookId != null
-                        ? byId.get(rawBookId)
-                        : byTitle.get(titleKey);
+                BookshelfCandidate matched = rawBookId != null ? byId.get(rawBookId) : null;
+                if (matched == null) {
+                    matched = byTitle.get(titleKey);
+                }
                 String reason = safeTrim(obj.optString("reason", ""));
                 if (reason.isEmpty()) {
                     reason = "这本很贴合你现在的状态，可以先翻两页试试。";
@@ -466,14 +503,7 @@ public class NoeCompanionService {
 
                 if (MODE_BOOKSHELF_ONLY.equals(mode)) {
                     if (matched == null) continue;
-                    sanitized.add(new RecommendationItem(
-                            "BOOKSHELF",
-                            matched.bookId(),
-                            matched.bookHash(),
-                            matched.title(),
-                            matched.author(),
-                            matched.statusBadge(),
-                            reason));
+                    sanitized.add(toBookshelfRecommendation(matched, reason));
                 } else if (MODE_DISCOVER_EXTERNAL.equals(mode)) {
                     if (shelfTitles.contains(titleKey)) continue;
                     sanitized.add(new RecommendationItem(
@@ -487,23 +517,9 @@ public class NoeCompanionService {
                 } else {
                     // SMART mode
                     if (matched != null && !"EXTERNAL".equals(rawSource)) {
-                        sanitized.add(new RecommendationItem(
-                                "BOOKSHELF",
-                                matched.bookId(),
-                                matched.bookHash(),
-                                matched.title(),
-                                matched.author(),
-                                matched.statusBadge(),
-                                reason));
+                        sanitized.add(toBookshelfRecommendation(matched, reason));
                     } else if (matched != null) {
-                        sanitized.add(new RecommendationItem(
-                                "BOOKSHELF",
-                                matched.bookId(),
-                                matched.bookHash(),
-                                matched.title(),
-                                matched.author(),
-                                matched.statusBadge(),
-                                reason));
+                        sanitized.add(toBookshelfRecommendation(matched, reason));
                     } else {
                         sanitized.add(new RecommendationItem(
                                 "EXTERNAL",
@@ -529,13 +545,8 @@ public class NoeCompanionService {
         }
         List<RecommendationItem> picks = candidates.stream()
                 .limit(2)
-                .map(c -> new RecommendationItem(
-                        "BOOKSHELF",
-                        c.bookId(),
-                        c.bookHash(),
-                        c.title(),
-                        c.author(),
-                        c.statusBadge(),
+                .map(c -> toBookshelfRecommendation(
+                        c,
                         c.idleDays() >= 7
                                 ? "它在书架躺了一阵子了，顺手捡起来翻两页挺合适。"
                                 : "先从书架里顺手翻这本，零门槛开读。"))
@@ -544,6 +555,46 @@ public class NoeCompanionService {
                 "网络有点小脾气，我先直接帮你从书架里顺手捞了两本：",
                 "witty",
                 picks);
+    }
+
+    private static RecommendationItem toBookshelfRecommendation(BookshelfCandidate c, String reason) {
+        return new RecommendationItem(
+                "BOOKSHELF",
+                c.bookId(),
+                c.bookHash(),
+                c.title(),
+                c.author(),
+                c.statusBadge(),
+                reason,
+                c.cloudDrivePath(),
+                c.format());
+    }
+
+    private static int readabilityRank(Books book, Set<Long> adminVisibleIds) {
+        if ((book.getSourceFilePath() != null && !book.getSourceFilePath().isBlank())
+                || (book.getId() != null && adminVisibleIds.contains(book.getId()))) {
+            return 2;
+        }
+        if (book.getCloudDrivePath() != null && !book.getCloudDrivePath().isBlank()) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static Reading pickMoreRecentReading(Reading a, Reading b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        if (a.getUpdatedAt() == null) return b;
+        if (b.getUpdatedAt() == null) return a;
+        return b.getUpdatedAt().isAfter(a.getUpdatedAt()) ? b : a;
+    }
+
+    private static String normalizeTitleKey(String raw) {
+        String trimmed = safeTrim(raw);
+        if (trimmed.length() >= 2 && trimmed.startsWith("《") && trimmed.endsWith("》")) {
+            trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
+        }
+        return trimmed.toLowerCase(Locale.ROOT);
     }
 
     private static String normalizeMode(String raw) {
@@ -634,5 +685,7 @@ public class NoeCompanionService {
             int progressPercent,
             long idleDays,
             String statusBadge,
-            int queryScore) {}
+            int queryScore,
+            String cloudDrivePath,
+            String format) {}
 }

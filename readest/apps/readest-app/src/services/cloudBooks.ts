@@ -176,14 +176,14 @@ const mergeShelfBatch = (
   }
   return [...ordered, ...remaining.values()];
 };
-const CLOUD_EPUB_PATH_RE = /^\/Readest\/books\/([a-f0-9]{32})\/([^/\\\x00-\x1f]+\.epub)$/i;
+const CLOUD_BOOK_PATH_RE = /^\/Readest\/books\/([a-f0-9]{32})\/([^/\\\x00-\x1f]+\.(epub|pdf))$/i;
 
 export const remoteBookToCloudShelfBook = (item: RemoteBook): CloudShelfBook => {
-  const match = item.cloudDrivePath ? CLOUD_EPUB_PATH_RE.exec(item.cloudDrivePath) : null;
+  const match = item.cloudDrivePath ? CLOUD_BOOK_PATH_RE.exec(item.cloudDrivePath) : null;
   const sourceHash = match ? match[1]! : String(item.id).padStart(32, '0');
   const safeTitle = (item.title || `book-${item.id}`).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
   const name = match ? match[2]! : `${safeTitle}.${item.format || 'epub'}`;
-  const path = item.cloudDrivePath || `/Readest/books/${sourceHash}/${name}`;
+  const path = match ? item.cloudDrivePath! : `/Readest/books/${sourceHash}/${name}`;
   return {
     sourceHash,
     path,
@@ -323,7 +323,7 @@ const throwIfAborted = (signal?: AbortSignal) => {
 const readCloudBook = async (source: CloudShelfBook, signal?: AbortSignal) => {
   throwIfAborted(signal);
   const { provider, account, check, cache, adminMode } = await connectedProvider();
-  if (!/^\/Readest\/books\/[a-f0-9]{32}\/[^/\\\x00-\x1f]+\.epub$/i.test(source.path))
+  if (!CLOUD_BOOK_PATH_RE.test(source.path))
     throw new Error('Invalid cloud book path.');
   if (adminMode && source.bookId) {
     const etag = `backend-${source.bookId}-${source.sourceHash}`;
@@ -339,7 +339,8 @@ const readCloudBook = async (source: CloudShelfBook, signal?: AbortSignal) => {
       cacheCloudFile(cache, source.path, { file: diskCached, etag });
       return { file: diskCached, account, check };
     }
-    const file = await downloadBackendBookFile(source.bookId, source.name, 'epub', signal);
+    const format = source.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'epub';
+    const file = await downloadBackendBookFile(source.bookId, source.name, format, signal);
     throwIfAborted(signal);
     check();
     cacheCloudFile(cache, source.path, { file, etag });
@@ -452,6 +453,18 @@ export const loadCloudBookCover = async (source: CloudShelfBook): Promise<Blob |
   }
 };
 
+const hasPdfMagicHeader = async (file: File): Promise<boolean> => {
+  if (file.size < 5) return false;
+  const header = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  return (
+    header[0] === 0x25 &&
+    header[1] === 0x50 &&
+    header[2] === 0x44 &&
+    header[3] === 0x46 &&
+    header[4] === 0x2d
+  );
+};
+
 export const openCloudBookOnline = async (
   source: CloudShelfBook,
   signal?: AbortSignal,
@@ -459,7 +472,19 @@ export const openCloudBookOnline = async (
   throwIfAborted(signal);
   const { file, account, check } = await readCloudBook(source, signal);
   throwIfAborted(signal);
-  const metadata = await readCloudImportMetadata(file);
+  let isPdf =
+    file.type === 'application/pdf' ||
+    file.name.toLowerCase().endsWith('.pdf') ||
+    (await hasPdfMagicHeader(file));
+  let metadata: { title?: string; author?: string } = {};
+  if (!isPdf) {
+    try {
+      metadata = await readCloudImportMetadata(file);
+    } catch {
+      isPdf = await hasPdfMagicHeader(file);
+      metadata = {};
+    }
+  }
   throwIfAborted(signal);
   const hash = await partialMD5(file);
   throwIfAborted(signal);
@@ -488,7 +513,7 @@ export const openCloudBookOnline = async (
     account,
     book: {
       hash,
-      format: 'EPUB',
+      format: isPdf ? 'PDF' : 'EPUB',
       title: metadata.title || source.title,
       sourceTitle: metadata.title || source.title,
       author: metadata.author || source.author,

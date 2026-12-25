@@ -253,6 +253,55 @@ class NoeCompanionServiceTest {
         assertEquals("local-md5-hash", res.recommendations().get(0).bookHash());
     }
 
+    @Test
+    void adminPrefersDownloadableCloudBookOverOrphanReadingRowAndInheritsProgress() {
+        when(userService.isAdmin(1L)).thenReturn(true);
+        when(bookshelfRepository.findByUserId(1L)).thenReturn(List.of());
+
+        Reading orphanReading = new Reading();
+        orphanReading.setUserId(1L);
+        orphanReading.setBookId(10L);
+        orphanReading.setMaxProgressRatio(0.42);
+        orphanReading.setUpdatedAt(LocalDateTime.now(fixedClock).minusDays(9));
+        when(readingRepository.findByUserId(1L)).thenReturn(List.of(orphanReading));
+
+        Books orphanBook = new Books();
+        orphanBook.setId(10L);
+        orphanBook.setTitle("置身事内");
+        orphanBook.setAuthor("兰小欢");
+        when(booksRepository.findAllById(anyCollection())).thenReturn(List.of(orphanBook));
+
+        Books downloadableBook = new Books();
+        downloadableBook.setId(205L);
+        downloadableBook.setTitle("置身事内");
+        downloadableBook.setAuthor("兰小欢");
+        downloadableBook.setSourceFilePath("books/205/source/original.epub");
+        downloadableBook.setSourceFormat("epub");
+        downloadableBook.setCloudDrivePath("/Readest/books/0123456789abcdef0123456789abcdef/book.epub");
+        when(booksRepository.findVisibleAdminBooks(eq(null), eq(false), eq(null), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(downloadableBook)));
+
+        when(modelClient.chat(anyString(), any())).thenReturn("""
+                {
+                  "reply": "这本刚好接着看。",
+                  "moodState": "reading",
+                  "recommendations": [
+                    {"source": "BOOKSHELF", "bookId": 999, "title": "《置身事内》", "author": "兰小欢", "reason": "把经济逻辑讲透了。"}
+                  ]
+                }
+                """);
+
+        RecommendResponse res = service.recommend(
+                1L, new RecommendRequest("BOOKSHELF_ONLY", "", "经济", List.of(), null));
+
+        assertEquals(1, res.recommendations().size());
+        assertEquals(205L, res.recommendations().get(0).bookId());
+        assertEquals("搁置 9 天", res.recommendations().get(0).statusBadge());
+        assertEquals("/Readest/books/0123456789abcdef0123456789abcdef/book.epub",
+                res.recommendations().get(0).cloudDrivePath());
+        assertEquals("epub", res.recommendations().get(0).format());
+    }
+
     private void stubSingleBookshelfBook(
             Long bookId, String hash, String title, String author, double ratio, long idleDays) {
         Bookshelf shelf = new Bookshelf();

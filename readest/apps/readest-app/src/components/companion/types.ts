@@ -29,6 +29,8 @@ export interface NoeRecommendationItem {
   source: 'BOOKSHELF' | 'EXTERNAL';
   bookId?: string | number | null;
   bookHash?: string | null;
+  cloudDrivePath?: string | null;
+  format?: string | null;
   title: string;
   author?: string | null;
   statusBadge?: string | null;
