@@ -2,6 +2,8 @@ import { fetchWithReadingAssistantAuth, getReadingAssistantSession } from './cli
 import type {
   LibraryBookSnapshot,
   NoeMood,
+  NoeReaderRecapResult,
+  NoeReaderRescueResult,
   NoeRecommendMode,
   NoeRecommendationItem,
   NoeWishlistItem,
@@ -243,6 +245,126 @@ export function buildLocalFallbackRecommendation(
     reply: '我先直接从你手头的书架里挑了两本，点一下就能开读：',
     moodState: 'witty',
     recommendations,
+  };
+}
+
+export interface NoeReaderRecapPayload {
+  bookId?: number | null;
+  bookTitle: string;
+  author?: string;
+  chapterIndex?: number;
+  sectionLabel?: string;
+  progressPercent?: number;
+  priorExcerpt?: string;
+}
+
+export interface NoeReaderRescuePayload {
+  bookId?: number | null;
+  bookTitle: string;
+  author?: string;
+  chapterIndex?: number;
+  sectionLabel?: string;
+  currentSectionText?: string;
+}
+
+export async function requestNoeReaderRecap(
+  payload: NoeReaderRecapPayload,
+): Promise<NoeReaderRecapResult> {
+  if (!getReadingAssistantSession()) {
+    return buildLocalFallbackRecap(payload);
+  }
+
+  try {
+    const response = await fetchWithReadingAssistantAuth('/api/client/companion/reader/recap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (response.ok) {
+      const json = (await response.json()) as ApiResponse<NoeReaderRecapResult>;
+      if (json?.code === 0 && json.data) {
+        return {
+          reply: json.data.reply || '我帮你把前面的线头接上，放心不剧透。',
+          moodState: normalizeMood(json.data.moodState),
+          storySoFar: json.data.storySoFar || '',
+          keyAnchors: Array.isArray(json.data.keyAnchors) ? json.data.keyAnchors : [],
+          resumeCue: json.data.resumeCue || '顺着当前这一段接着往下读就好。',
+        };
+      }
+    }
+  } catch {
+    // fall back to local guidance
+  }
+
+  return buildLocalFallbackRecap(payload);
+}
+
+export async function requestNoeReaderRescue(
+  payload: NoeReaderRescuePayload,
+): Promise<NoeReaderRescueResult> {
+  if (!getReadingAssistantSession()) {
+    return buildLocalFallbackRescue(payload);
+  }
+
+  try {
+    const response = await fetchWithReadingAssistantAuth('/api/client/companion/reader/rescue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (response.ok) {
+      const json = (await response.json()) as ApiResponse<NoeReaderRescueResult>;
+      if (json?.code === 0 && json.data) {
+        return {
+          reply: json.data.reply || '先别跟这段较劲，我把本节主干给你拎出来了。',
+          moodState: normalizeMood(json.data.moodState),
+          sectionMap: Array.isArray(json.data.sectionMap) ? json.data.sectionMap : [],
+          pacingAdvice: json.data.pacingAdvice || '先顺着主干快速扫完这一节，不必逐字纠结。',
+          suggestTts: json.data.suggestTts !== false,
+          ttsReason: json.data.ttsReason || '眼睛累的话，切听书闭眼听过这段也很省力。',
+        };
+      }
+    }
+  } catch {
+    // fall back to local guidance
+  }
+
+  return buildLocalFallbackRescue(payload);
+}
+
+function buildLocalFallbackRecap(payload: NoeReaderRecapPayload): NoeReaderRecapResult {
+  const title = payload.bookTitle?.trim() || '这本书';
+  const section = payload.sectionLabel?.trim();
+  const pct = Math.max(0, Math.min(100, Math.round(payload.progressPercent ?? 0)));
+  return {
+    reply: '当前处于离线或未登录状态，云端前情梳理需要连上账号才能帮你想起来。',
+    moodState: 'rest',
+    storySoFar: `你目前停在《${title}》${section ? `「${section}」` : ''}（约 ${pct}%）。连上账号后再点一次，我可以只按已读章节帮你 30 秒接回剧情，绝不剧透。`,
+    keyAnchors: [],
+    resumeCue: '先往前轻扫两段找找手感，马上就能接上节奏。',
+  };
+}
+
+function buildLocalFallbackRescue(payload: NoeReaderRescuePayload): NoeReaderRescueResult {
+  const snippet = (payload.currentSectionText ?? '').trim();
+  const sentences = snippet
+    .split(/[。！？!?\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12)
+    .slice(0, 3);
+  return {
+    reply: '卡壳很正常，先别硬啃这一小节。',
+    moodState: 'rest',
+    sectionMap:
+      sentences.length > 0
+        ? sentences.map((s) => (s.length > 48 ? `${s.slice(0, 47)}…` : s))
+        : [
+            '先扫一眼本节每段的第一句话，抓个大致走向就行。',
+            '遇到长篇铺垫不用逐字抠，放快速度过掉。',
+          ],
+    pacingAdvice: '离线状态下先抓本节段首句，或者直接切听书让耳朵带你过这段。',
+    suggestTts: true,
+    ttsReason: '点下方「切听书闭眼听」，最容易把走神拉回来。',
   };
 }
 

@@ -4,8 +4,10 @@ import {
   LIBRARY_NUDGE_COOLDOWN_MS,
   LONG_SESSION_COOLDOWN_MS,
   READER_OPEN_COOLDOWN_MS,
+  computeNoeReaderDockBottomOffset,
   evaluateLibraryNudge,
   evaluateReaderBreakpointNudge,
+  shouldShowReaderNoeDock,
 } from '@/components/companion/noeNudgeEngine';
 
 const NOW = 1_750_000_000_000;
@@ -135,6 +137,80 @@ describe('noeNudgeEngine', () => {
         nowMs: NOW,
       });
       expect(blocked).toBeNull();
+    });
+
+    it('triggers reunion recap nudge when book was idle >= 3 days', () => {
+      const nudge = evaluateReaderBreakpointNudge({
+        event: 'open',
+        bookTitle: '沙丘',
+        progressPercent: 35,
+        idleDays: 5,
+        sessionMinutes: 0,
+        nowMs: NOW,
+      });
+      expect(nudge?.kind).toBe('reunion');
+      expect(nudge?.action).toBe('recap');
+      expect(nudge?.text).toContain('5 天');
+    });
+
+    it('triggers late-night eye-care nudge with tts action on chapter complete', () => {
+      const nudge = evaluateReaderBreakpointNudge({
+        event: 'chapter-complete',
+        bookTitle: '沙丘',
+        isLateNight: true,
+        sessionMinutes: 20,
+        nowMs: NOW,
+      });
+      expect(nudge?.kind).toBe('late-night');
+      expect(nudge?.mood).toBe('rest');
+      expect(nudge?.action).toBe('tts');
+    });
+  });
+
+  describe('Plan A reader dock visibility and clearance', () => {
+    it('stays completely hidden during immersive reading and shows on chrome/nudge/popover', () => {
+      expect(
+        shouldShowReaderNoeDock({ barVisible: false, hasActiveNudge: false, isPopoverOpen: false }),
+      ).toBe(false);
+      expect(
+        shouldShowReaderNoeDock({ barVisible: true, hasActiveNudge: false, isPopoverOpen: false }),
+      ).toBe(true);
+      expect(
+        shouldShowReaderNoeDock({ barVisible: false, hasActiveNudge: true, isPopoverOpen: false }),
+      ).toBe(true);
+      expect(
+        shouldShowReaderNoeDock({ barVisible: false, hasActiveNudge: false, isPopoverOpen: true }),
+      ).toBe(true);
+    });
+
+    it('lifts above mobile bottom navigation bar and active TTSMiniPlayer', () => {
+      const mobileBarOnly = computeNoeReaderDockBottomOffset({
+        barVisible: true,
+        usesMobileBar: true,
+        panelTopOffset: 0,
+        ttsActive: false,
+        ttsBottomOffset: 72,
+      });
+      expect(mobileBarOnly).toBeGreaterThanOrEqual(76);
+
+      const mobileBarWithTts = computeNoeReaderDockBottomOffset({
+        barVisible: true,
+        usesMobileBar: true,
+        panelTopOffset: 0,
+        ttsActive: true,
+        ttsBottomOffset: 72,
+        ttsMiniPlayerHeight: 56,
+      });
+      expect(mobileBarWithTts).toBeGreaterThanOrEqual(72 + 56 + 12);
+
+      const expandedPanel = computeNoeReaderDockBottomOffset({
+        barVisible: true,
+        usesMobileBar: true,
+        panelTopOffset: 180,
+        ttsActive: false,
+        ttsBottomOffset: 188,
+      });
+      expect(expandedPanel).toBe(192);
     });
   });
 });

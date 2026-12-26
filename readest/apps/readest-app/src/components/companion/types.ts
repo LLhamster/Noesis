@@ -3,9 +3,14 @@ export type NoeMood = 'reading' | 'witty' | 'celebrate' | 'rest';
 export type NoeNudgeKind =
   | 'library-welcome'
   | 'reader-open'
+  | 'reunion'
   | 'chapter-complete'
   | 'halfway'
-  | 'long-session';
+  | 'long-session'
+  | 'timer-done'
+  | 'late-night';
+
+export type NoeNudgeAction = 'recap' | 'tts';
 
 export interface NoeNudge {
   id: string;
@@ -13,6 +18,7 @@ export interface NoeNudge {
   mood: NoeMood;
   text: string;
   createdAt: number;
+  action?: NoeNudgeAction;
 }
 
 export interface LibraryBookSnapshot {
@@ -51,3 +57,33 @@ export interface NoeWishlistItem {
   reason?: string | null;
   createdAt?: string | number;
 }
+
+export interface NoeReaderRecapResult {
+  reply: string;
+  moodState: NoeMood;
+  storySoFar: string;
+  keyAnchors: string[];
+  resumeCue: string;
+}
+
+export interface NoeReaderRescueResult {
+  reply: string;
+  moodState: NoeMood;
+  sectionMap: string[];
+  pacingAdvice: string;
+  suggestTts: boolean;
+  ttsReason: string;
+}
+
+export type NoeReaderTimerState =
+  | {
+      mode: 'minutes';
+      bookKey: string;
+      minutes: number;
+      targetAt: number;
+    }
+  | {
+      mode: 'chapter';
+      bookKey: string;
+      armedSectionHref: string | null;
+    };

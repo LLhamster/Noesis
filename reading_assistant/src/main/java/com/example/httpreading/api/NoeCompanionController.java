@@ -14,11 +14,16 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.example.httpreading.common.security.JwtAuthFilter;
 import com.example.httpreading.common.web.CommonResponse;
+import com.example.httpreading.modules.companion.dto.CompanionDtos.ReaderRecapRequest;
+import com.example.httpreading.modules.companion.dto.CompanionDtos.ReaderRecapResponse;
+import com.example.httpreading.modules.companion.dto.CompanionDtos.ReaderRescueRequest;
+import com.example.httpreading.modules.companion.dto.CompanionDtos.ReaderRescueResponse;
 import com.example.httpreading.modules.companion.dto.CompanionDtos.RecommendRequest;
 import com.example.httpreading.modules.companion.dto.CompanionDtos.RecommendResponse;
 import com.example.httpreading.modules.companion.dto.CompanionDtos.WishlistCreateRequest;
 import com.example.httpreading.modules.companion.dto.CompanionDtos.WishlistItemView;
 import com.example.httpreading.modules.companion.service.NoeCompanionService;
+import com.example.httpreading.modules.companion.service.NoeReaderCompanionService;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
@@ -28,9 +33,13 @@ import jakarta.validation.constraints.Positive;
 @Validated
 public class NoeCompanionController {
     private final NoeCompanionService companionService;
+    private final NoeReaderCompanionService readerCompanionService;
 
-    public NoeCompanionController(NoeCompanionService companionService) {
+    public NoeCompanionController(
+            NoeCompanionService companionService,
+            NoeReaderCompanionService readerCompanionService) {
         this.companionService = companionService;
+        this.readerCompanionService = readerCompanionService;
     }
 
     @PostMapping("/recommend")
@@ -38,6 +47,20 @@ public class NoeCompanionController {
             @RequestAttribute(JwtAuthFilter.ATTR_USER_ID) Long userId,
             @Valid @RequestBody(required = false) RecommendRequest request) {
         return CommonResponse.success(companionService.recommend(userId, request));
+    }
+
+    @PostMapping("/reader/recap")
+    public CommonResponse<ReaderRecapResponse> readerRecap(
+            @RequestAttribute(JwtAuthFilter.ATTR_USER_ID) Long userId,
+            @Valid @RequestBody(required = false) ReaderRecapRequest request) {
+        return CommonResponse.success(readerCompanionService.recap(userId, request));
+    }
+
+    @PostMapping("/reader/rescue")
+    public CommonResponse<ReaderRescueResponse> readerRescue(
+            @RequestAttribute(JwtAuthFilter.ATTR_USER_ID) Long userId,
+            @Valid @RequestBody(required = false) ReaderRescueRequest request) {
+        return CommonResponse.success(readerCompanionService.rescue(userId, request));
     }
 
     @GetMapping("/wishlist")

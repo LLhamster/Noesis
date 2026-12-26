@@ -64,4 +64,36 @@ public final class CompanionDtos {
             String author,
             String reason,
             String createdAt) {}
+
+    public record ReaderRecapRequest(
+            Long bookId,
+            @Size(max = 255) String bookTitle,
+            @Size(max = 255) String author,
+            Integer chapterIndex,
+            @Size(max = 255) String sectionLabel,
+            Integer progressPercent,
+            @Size(max = 6000) String priorExcerpt) {}
+
+    public record ReaderRecapResponse(
+            String reply,
+            String moodState,
+            String storySoFar,
+            List<String> keyAnchors,
+            String resumeCue) {}
+
+    public record ReaderRescueRequest(
+            Long bookId,
+            @Size(max = 255) String bookTitle,
+            @Size(max = 255) String author,
+            Integer chapterIndex,
+            @Size(max = 255) String sectionLabel,
+            @Size(max = 8000) String currentSectionText) {}
+
+    public record ReaderRescueResponse(
+            String reply,
+            String moodState,
+            List<String> sectionMap,
+            String pacingAdvice,
+            boolean suggestTts,
+            String ttsReason) {}
 }

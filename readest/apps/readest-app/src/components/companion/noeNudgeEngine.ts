@@ -102,10 +102,55 @@ export interface ReaderBreakpointNudgeInput {
   event: 'open' | 'chapter-complete' | 'halfway' | 'session-tick';
   bookTitle: string;
   progressPercent?: number;
+  idleDays?: number;
+  isLateNight?: boolean;
   sessionMinutes: number;
   lastShownAt?: number;
   lastLongSessionAlertAt?: number;
   nowMs?: number;
+}
+
+export const REUNION_IDLE_DAYS = 3;
+
+export function isLateNightLocalHour(nowMs: number = Date.now()): boolean {
+  const d = new Date(nowMs);
+  const minutes = d.getHours() * 60 + d.getMinutes();
+  return minutes >= 23 * 60 + 30 || minutes < 5 * 60;
+}
+
+export function shouldShowReaderNoeDock(input: {
+  barVisible: boolean;
+  hasActiveNudge: boolean;
+  isPopoverOpen: boolean;
+}): boolean {
+  return input.barVisible || input.hasActiveNudge || input.isPopoverOpen;
+}
+
+export interface ReaderNoeDockOffsetInput {
+  barVisible: boolean;
+  usesMobileBar: boolean;
+  panelTopOffset: number;
+  ttsActive: boolean;
+  ttsBottomOffset: number;
+  ttsMiniPlayerHeight?: number;
+  baseOffset?: number;
+}
+
+/**
+ * Computes bottom offset (px, excluding safe-area inset) for the in-reader Noe dock
+ * so it never overlaps the mobile bottom NavigationBar (especially the rightmost TTS button),
+ * any expanded bottom action panel, or an active TTSMiniPlayer.
+ */
+export function computeNoeReaderDockBottomOffset(input: ReaderNoeDockOffsetInput): number {
+  const baseOffset = input.baseOffset ?? 20;
+  const ttsHeight = input.ttsMiniPlayerHeight ?? 56;
+  const barClearance = input.barVisible
+    ? Math.max(input.usesMobileBar ? 76 : 64, input.panelTopOffset + 12)
+    : baseOffset;
+  if (input.ttsActive) {
+    return Math.max(barClearance, input.ttsBottomOffset + ttsHeight + 12);
+  }
+  return barClearance;
 }
 
 export function evaluateReaderBreakpointNudge(input: ReaderBreakpointNudgeInput): NoeNudge | null {
@@ -127,8 +172,9 @@ export function evaluateReaderBreakpointNudge(input: ReaderBreakpointNudgeInput)
       id: `reader-rest-${nowMs}`,
       kind: 'long-session',
       mood: 'rest',
-      text: `已经连看 ${mins} 分钟了，书不会长腿跑掉，眼睛得省着用。`,
+      text: `已经连看 ${mins} 分钟了，歇歇眼睛，或者切听书闭眼听一段？`,
       createdAt: nowMs,
+      action: 'tts',
     };
   }
 
@@ -149,6 +195,16 @@ export function evaluateReaderBreakpointNudge(input: ReaderBreakpointNudgeInput)
     if (input.lastShownAt && nowMs - input.lastShownAt < CHAPTER_COMPLETE_COOLDOWN_MS) {
       return null;
     }
+    if (input.isLateNight) {
+      return {
+        id: `reader-night-${nowMs}`,
+        kind: 'late-night',
+        mood: 'rest',
+        text: '这章看完了，夜已经深了，要不切听书闭眼听，或者早点睡？',
+        createdAt: nowMs,
+        action: 'tts',
+      };
+    }
     return {
       id: `reader-chapter-${nowMs}`,
       kind: 'chapter-complete',
@@ -163,10 +219,31 @@ export function evaluateReaderBreakpointNudge(input: ReaderBreakpointNudgeInput)
     return null;
   }
   const pct = Math.round(input.progressPercent ?? 0);
+  const idleDays = Math.floor(input.idleDays ?? 0);
+  if (idleDays >= REUNION_IDLE_DAYS && pct >= 5 && pct < 98) {
+    return {
+      id: `reader-reunion-${nowMs}`,
+      kind: 'reunion',
+      mood: 'witty',
+      text: `隔了 ${idleDays} 天再翻《${title}》，要不要我 30 秒帮你接上前面进度？`,
+      createdAt: nowMs,
+      action: 'recap',
+    };
+  }
+  if (input.isLateNight) {
+    return {
+      id: `reader-night-open-${nowMs}`,
+      kind: 'late-night',
+      mood: 'rest',
+      text: `夜深啦，看《${title}》别太累眼睛，随时可以切听书闭眼听。`,
+      createdAt: nowMs,
+      action: 'tts',
+    };
+  }
   const text =
     pct >= 5 && pct < 98
-      ? `接着翻《${title}》（已读 ${pct}%），我在角落陪你。`
-      : `开翻《${title}》啦，我在角落安静陪你。`;
+      ? `接着翻《${title}》（已读 ${pct}%），呼出工具栏随时喊我。`
+      : `开翻《${title}》啦，呼出工具栏随时喊我。`;
   return {
     id: `reader-open-${nowMs}`,
     kind: 'reader-open',

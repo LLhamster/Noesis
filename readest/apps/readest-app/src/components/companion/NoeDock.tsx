@@ -1,20 +1,34 @@
 'use client';
 
 import clsx from 'clsx';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MdClose } from 'react-icons/md';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MdClose, MdHeadphones, MdHistory } from 'react-icons/md';
 
 import { useEnv } from '@/context/EnvContext';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useThemeStore } from '@/store/themeStore';
 import { useLibraryStore } from '@/store/libraryStore';
 import { useBookDataStore } from '@/store/bookDataStore';
+import { useReaderStore } from '@/store/readerStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { saveSysSettings } from '@/helpers/settings';
+import { eventDispatcher } from '@/utils/event';
+import { isForcedMobileLayout } from '@/app/reader/utils/mobileLayout';
+import {
+  TTS_MINI_PLAYER_HEIGHT,
+  getTTSMiniPlayerBottomOffset,
+} from '@/app/reader/utils/ttsMiniPlayerPosition';
 import { NoeAvatar } from './NoeAvatar';
 import { NoePopover } from './NoePopover';
+import { NoeReaderPopover } from './NoeReaderPopover';
 import { useNoeStore } from './noeStore';
-import { evaluateLibraryNudge, evaluateReaderBreakpointNudge } from './noeNudgeEngine';
+import {
+  computeNoeReaderDockBottomOffset,
+  evaluateLibraryNudge,
+  evaluateReaderBreakpointNudge,
+  isLateNightLocalHour,
+  shouldShowReaderNoeDock,
+} from './noeNudgeEngine';
 import type { LibraryBookSnapshot } from './types';
 
 interface NoeDockProps {
@@ -26,10 +40,15 @@ interface NoeDockProps {
 
 const BUBBLE_AUTO_DISMISS_MS = 8500;
 const SESSION_TICK_INTERVAL_MS = 60_000;
+const TIMER_POLL_INTERVAL_MS = 15_000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Floating Noe companion dock shared between Library and Reader.
- * Renders nothing (zero timers/listeners) when `settings.noeCompanionEnabled === false`.
+ * - Library: persistent corner dock with book-recommendation popover.
+ * - Reader (Plan A): completely hidden during immersive reading (zero text occlusion);
+ *   appears alongside the reader toolbar and auto-lifts above mobile NavigationBar & TTSMiniPlayer,
+ *   or briefly peeks out on natural breakpoints / timer completion.
  */
 export const NoeDock: React.FC<NoeDockProps> = ({
   variant,
@@ -56,26 +75,43 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
   bottomInset = 0,
   popoverContent,
 }) => {
-  const { envConfig } = useEnv();
+  const { envConfig, appService } = useEnv();
   const safeAreaBottom = useThemeStore((s) => s.safeAreaInsets?.bottom ?? 0);
+  const isIPhoneDuo = useThemeStore((s) => s.isIPhoneDuo);
   const mood = useNoeStore((s) => s.mood);
   const activeNudge = useNoeStore((s) => s.activeNudge);
   const isPopoverOpen = useNoeStore((s) => s.isPopoverOpen);
+  const mutedBookKey = useNoeStore((s) => s.mutedBookKey);
+  const readerTimer = useNoeStore((s) => s.readerTimer);
   const showNudge = useNoeStore((s) => s.showNudge);
   const dismissNudge = useNoeStore((s) => s.dismissNudge);
   const setPopoverOpen = useNoeStore((s) => s.setPopoverOpen);
+  const setReaderTimer = useNoeStore((s) => s.setReaderTimer);
+  const setPendingReaderAction = useNoeStore((s) => s.setPendingReaderAction);
 
   const [viewportMaxHeight, setViewportMaxHeight] = useState<number | null>(null);
   const [keyboardLiftPx, setKeyboardLiftPx] = useState(0);
+  const [panelTopOffset, setPanelTopOffset] = useState(0);
 
   const library = useLibraryStore((s) => s.library);
   const getBookData = useBookDataStore((s) => s.getBookData);
+  const hoveredBookKey = useReaderStore((s) => s.hoveredBookKey);
+  const bottomBarTab = useReaderStore((s) => s.bottomBarTab);
+  const getViewSettings = useReaderStore((s) => s.getViewSettings);
+  const getViewState = useReaderStore((s) => s.getViewState);
   const progress = useBookProgress(variant === 'reader' ? (bookKey ?? null) : null);
 
   const sessionStartRef = useRef<number>(Date.now());
   const prevSectionHrefRef = useRef<string | null>(null);
   const halfwayAlertedRef = useRef<boolean>(false);
   const openedBookKeyRef = useRef<string | null>(null);
+
+  const isReader = variant === 'reader';
+  const barVisible = isReader && Boolean(bookKey) && hoveredBookKey === bookKey;
+  const viewSettings = isReader && bookKey ? getViewSettings(bookKey) : null;
+  const viewState = isReader && bookKey ? getViewState(bookKey) : null;
+  const ttsActive = Boolean(viewState?.ttsEnabled);
+  const isMuted = isReader && Boolean(bookKey) && mutedBookKey === bookKey;
 
   const librarySnapshots: LibraryBookSnapshot[] = useMemo(() => {
     return library
@@ -92,6 +128,40 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
       }));
   }, [library]);
 
+  // Measure open footer bar / expanded mobile action panel to clear it cleanly (mirrors TTSMiniPlayer)
+  useLayoutEffect(() => {
+    if (!isReader || !bookKey || !barVisible || typeof document === 'undefined') {
+      setPanelTopOffset(0);
+      return;
+    }
+    const cell = document.getElementById(`gridcell-${bookKey}`);
+    const footer = cell?.querySelector<HTMLElement>('.footer-bar');
+    if (!cell || !footer) {
+      setPanelTopOffset(0);
+      return;
+    }
+    const panel = bottomBarTab
+      ? footer.querySelector<HTMLElement>(`.footerbar-${bottomBarTab}-mobile`)
+      : null;
+    const measure = () => {
+      const parent = footer.offsetParent;
+      const footerTop =
+        footer.offsetTop + (parent ? parent.getBoundingClientRect().top + parent.clientTop : 0);
+      const settledTop = panel?.getBoundingClientRect().height
+        ? footerTop + footer.clientTop + panel.offsetTop
+        : footerTop;
+      setPanelTopOffset(
+        Math.max(0, Math.round(cell.getBoundingClientRect().bottom - settledTop - safeAreaBottom)),
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(cell);
+    observer.observe(footer);
+    if (panel) observer.observe(panel);
+    return () => observer.disconnect();
+  }, [isReader, bookKey, barVisible, bottomBarTab, safeAreaBottom]);
+
   // Library welcome nudge on mount (respects cooldown)
   useEffect(() => {
     if (variant !== 'library') return;
@@ -106,7 +176,7 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     }
   }, [variant, librarySnapshots, showNudge]);
 
-  // Reader breakpoint 1: opening a book + 40-minute rest timer
+  // Reader breakpoint 1: opening a book (reunion / late-night / hello) + 40-minute rest timer
   useEffect(() => {
     if (variant !== 'reader' || !bookKey) return;
     if (openedBookKeyRef.current !== bookKey) {
@@ -115,27 +185,43 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
       prevSectionHrefRef.current = null;
       halfwayAlertedRef.current = false;
 
-      const bookData = getBookData(bookKey);
-      const bookTitle = bookData?.book?.title ?? '';
-      const pct =
-        progress?.pageinfo && progress.pageinfo.total > 0
-          ? Math.round(((progress.pageinfo.current ?? 0) / progress.pageinfo.total) * 100)
-          : undefined;
-      const { lastReaderNudgeAt } = useNoeStore.getState();
-      const nudge = evaluateReaderBreakpointNudge({
-        event: 'open',
-        bookTitle,
-        progressPercent: pct,
-        sessionMinutes: 0,
-        lastShownAt: lastReaderNudgeAt,
-      });
-      if (nudge) {
-        showNudge(nudge, 'reader');
+      if (useNoeStore.getState().mutedBookKey !== bookKey) {
+        const bookData = getBookData(bookKey);
+        const bookTitle = bookData?.book?.title ?? '';
+        const bookHash = bookData?.book?.hash;
+        const matchedLibBook = bookHash ? library.find((b) => b.hash === bookHash) : undefined;
+        const idleDays =
+          matchedLibBook?.updatedAt && matchedLibBook.updatedAt > 0
+            ? Math.max(0, Math.floor((Date.now() - matchedLibBook.updatedAt) / DAY_MS))
+            : 0;
+        const pct =
+          progress?.pageinfo && progress.pageinfo.total > 0
+            ? Math.round(((progress.pageinfo.current ?? 0) / progress.pageinfo.total) * 100)
+            : matchedLibBook &&
+                Array.isArray(matchedLibBook.progress) &&
+                matchedLibBook.progress.length >= 2 &&
+                matchedLibBook.progress[1]! > 0
+              ? Math.round((matchedLibBook.progress[0]! / matchedLibBook.progress[1]!) * 100)
+              : undefined;
+        const { lastReaderNudgeAt } = useNoeStore.getState();
+        const nudge = evaluateReaderBreakpointNudge({
+          event: 'open',
+          bookTitle,
+          progressPercent: pct,
+          idleDays,
+          isLateNight: isLateNightLocalHour(),
+          sessionMinutes: 0,
+          lastShownAt: lastReaderNudgeAt,
+        });
+        if (nudge) {
+          showNudge(nudge, 'reader');
+        }
       }
     }
 
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (useNoeStore.getState().mutedBookKey === bookKey) return;
       const bookData = getBookData(bookKey);
       const bookTitle = bookData?.book?.title ?? '';
       const sessionMinutes = (Date.now() - sessionStartRef.current) / 60_000;
@@ -156,7 +242,36 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variant, bookKey]);
 
-  // Reader breakpoint 2: chapter completion & halfway milestone (never interrupts mid-page)
+  // Reader companion custom minute timer watcher
+  useEffect(() => {
+    if (!isReader || !bookKey) return;
+    if (!readerTimer || readerTimer.bookKey !== bookKey || readerTimer.mode !== 'minutes') {
+      return;
+    }
+    const check = () => {
+      const current = useNoeStore.getState().readerTimer;
+      if (!current || current.bookKey !== bookKey || current.mode !== 'minutes') return;
+      if (Date.now() >= current.targetAt) {
+        setReaderTimer(null);
+        showNudge(
+          {
+            id: `reader-timer-${Date.now()}`,
+            kind: 'timer-done',
+            mood: 'rest',
+            text: `定好的 ${current.minutes} 分钟到点啦！歇歇眼睛，或者切听书闭眼听？`,
+            createdAt: Date.now(),
+            action: 'tts',
+          },
+          'reader',
+        );
+      }
+    };
+    check();
+    const id = setInterval(check, TIMER_POLL_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [isReader, bookKey, readerTimer, setReaderTimer, showNudge]);
+
+  // Reader breakpoint 2: chapter completion (including chapter-timer trigger) & halfway milestone
   useEffect(() => {
     if (variant !== 'reader' || !bookKey || !progress) return;
     const currentHref = progress.sectionHref ?? null;
@@ -164,6 +279,7 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     const sessionMinutes = (Date.now() - sessionStartRef.current) / 60_000;
 
     if (
+      !isMuted &&
       !halfwayAlertedRef.current &&
       progress.pageinfo &&
       progress.pageinfo.total >= 10 &&
@@ -187,21 +303,38 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     }
 
     if (currentHref && prevSectionHrefRef.current && currentHref !== prevSectionHrefRef.current) {
-      const { lastReaderNudgeAt } = useNoeStore.getState();
-      const nudge = evaluateReaderBreakpointNudge({
-        event: 'chapter-complete',
-        bookTitle,
-        sessionMinutes,
-        lastShownAt: lastReaderNudgeAt,
-      });
-      if (nudge) {
-        showNudge(nudge, 'reader');
+      const activeTimer = useNoeStore.getState().readerTimer;
+      if (activeTimer && activeTimer.bookKey === bookKey && activeTimer.mode === 'chapter') {
+        setReaderTimer(null);
+        showNudge(
+          {
+            id: `reader-chapter-timer-${Date.now()}`,
+            kind: 'timer-done',
+            mood: 'rest',
+            text: '这一章读完啦，按约定提醒你歇一会，或者切听书闭眼听？',
+            createdAt: Date.now(),
+            action: 'tts',
+          },
+          'reader',
+        );
+      } else if (!isMuted) {
+        const { lastReaderNudgeAt } = useNoeStore.getState();
+        const nudge = evaluateReaderBreakpointNudge({
+          event: 'chapter-complete',
+          bookTitle,
+          isLateNight: isLateNightLocalHour(),
+          sessionMinutes,
+          lastShownAt: lastReaderNudgeAt,
+        });
+        if (nudge) {
+          showNudge(nudge, 'reader');
+        }
       }
     }
     if (currentHref) {
       prevSectionHrefRef.current = currentHref;
     }
-  }, [variant, bookKey, progress, getBookData, showNudge]);
+  }, [variant, bookKey, progress, getBookData, showNudge, setReaderTimer, isMuted]);
 
   // Auto-dismiss transient bubble after a short pause
   useEffect(() => {
@@ -241,11 +374,68 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     void saveSysSettings(envConfig, 'noeCompanionEnabled', false);
   };
 
-  const isReader = variant === 'reader';
+  const handleBubbleClick = () => {
+    if (isReader && activeNudge?.action === 'recap') {
+      setPendingReaderAction('recap');
+    }
+    setPopoverOpen(true);
+  };
+
+  const handleBubbleTtsClick = () => {
+    if (!bookKey) return;
+    dismissNudge();
+    eventDispatcher.dispatch('tts-speak', { bookKey });
+  };
+
+  const handleSnoozeTenMins = () => {
+    if (!bookKey) return;
+    dismissNudge();
+    setReaderTimer({
+      mode: 'minutes',
+      bookKey,
+      minutes: 10,
+      targetAt: Date.now() + 10 * 60_000,
+    });
+  };
+
+  // Plan A: in reader, stay completely invisible during immersive reading
+  if (
+    isReader &&
+    !shouldShowReaderNoeDock({
+      barVisible,
+      hasActiveNudge: Boolean(activeNudge),
+      isPopoverOpen,
+    })
+  ) {
+    return null;
+  }
+
   const effectiveBottomInset = Math.max(bottomInset, safeAreaBottom);
+  const forceMobileLayout = isForcedMobileLayout(appService?.isMobile, isIPhoneDuo);
+  const usesMobileBar =
+    forceMobileLayout ||
+    (typeof window !== 'undefined' && (window.innerWidth < 640 || window.innerHeight < 640));
+
+  const ttsBottomOffset =
+    isReader && viewSettings
+      ? getTTSMiniPlayerBottomOffset(viewSettings, { barVisible, usesMobileBar, panelTopOffset })
+      : 16;
+
+  const readerBottomOffsetPx = isReader
+    ? computeNoeReaderDockBottomOffset({
+        barVisible,
+        usesMobileBar,
+        panelTopOffset,
+        ttsActive,
+        ttsBottomOffset,
+        ttsMiniPlayerHeight: TTS_MINI_PLAYER_HEIGHT,
+      })
+    : 0;
+
   const dockStyle = {
     '--noe-bottom-inset': `${effectiveBottomInset}px`,
     '--noe-keyboard-lift': `${keyboardLiftPx}px`,
+    '--noe-reader-offset': `${readerBottomOffsetPx}px`,
   } as React.CSSProperties;
 
   return (
@@ -261,9 +451,9 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
 
       <div
         className={clsx(
-          'fixed end-3 sm:end-4 z-30 flex flex-col items-end gap-2 pointer-events-none',
+          'fixed end-3 sm:end-4 z-30 flex flex-col items-end gap-2 pointer-events-none transition-[bottom] duration-200',
           isReader
-            ? 'bottom-[calc(var(--noe-bottom-inset)+var(--noe-keyboard-lift)+20px)] sm:end-5'
+            ? 'bottom-[calc(var(--noe-bottom-inset)+var(--noe-keyboard-lift)+var(--noe-reader-offset))] sm:end-5'
             : 'bottom-[calc(var(--noe-bottom-inset)+var(--noe-keyboard-lift)+72px)] sm:bottom-[calc(var(--noe-bottom-inset)+var(--noe-keyboard-lift)+20px)]',
         )}
         style={dockStyle}
@@ -283,15 +473,23 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
                 : { maxHeight: 'min(72dvh, 520px)' }
             }
             role='dialog'
-            aria-label='Noe 阅读伴侣'
+            aria-label={isReader ? 'Noe 陪读管家' : 'Noe 阅读伴侣'}
           >
-            {popoverContent ?? (
-              <NoePopover
-                librarySnapshots={librarySnapshots}
-                onClose={() => setPopoverOpen(false)}
-                onHideNoe={handleHideNoe}
-              />
-            )}
+            {popoverContent ??
+              (isReader && bookKey ? (
+                <NoeReaderPopover
+                  bookKey={bookKey}
+                  sessionStartMs={sessionStartRef.current}
+                  onClose={() => setPopoverOpen(false)}
+                  onHideNoe={handleHideNoe}
+                />
+              ) : (
+                <NoePopover
+                  librarySnapshots={librarySnapshots}
+                  onClose={() => setPopoverOpen(false)}
+                  onHideNoe={handleHideNoe}
+                />
+              ))}
           </div>
         )}
 
@@ -300,25 +498,60 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
           <div
             className={clsx(
               'pointer-events-auto select-text eink-bordered bg-base-100 text-base-content',
-              'border-base-content/15 max-w-[min(78vw,260px)] rounded-2xl rounded-br-sm border px-3 py-2 text-xs leading-relaxed shadow-md',
-              'flex items-start gap-2',
+              'border-base-content/15 max-w-[min(78vw,272px)] rounded-2xl rounded-br-sm border px-3 py-2 text-xs leading-relaxed shadow-md',
+              'flex flex-col gap-1.5',
             )}
             role='status'
           >
-            <span
-              onClick={() => setPopoverOpen(true)}
-              className='cursor-pointer text-left flex-1 select-text'
-            >
-              {activeNudge.text}
-            </span>
-            <button
-              type='button'
-              onClick={dismissNudge}
-              aria-label='关闭提示'
-              className='text-base-content/50 hover:text-base-content mt-0.5 shrink-0'
-            >
-              <MdClose size={13} />
-            </button>
+            <div className='flex items-start gap-2'>
+              <span
+                onClick={handleBubbleClick}
+                className='cursor-pointer text-left flex-1 select-text'
+              >
+                {activeNudge.text}
+              </span>
+              <button
+                type='button'
+                onClick={dismissNudge}
+                aria-label='关闭提示'
+                className='text-base-content/50 hover:text-base-content mt-0.5 shrink-0'
+              >
+                <MdClose size={13} />
+              </button>
+            </div>
+            {isReader && activeNudge.action === 'recap' && (
+              <div className='flex justify-end'>
+                <button
+                  type='button'
+                  onClick={handleBubbleClick}
+                  className='btn btn-xs btn-contrast gap-1'
+                >
+                  <MdHistory size={13} />
+                  帮我接上进度
+                </button>
+              </div>
+            )}
+            {isReader && activeNudge.action === 'tts' && (
+              <div className='flex items-center justify-end gap-1.5'>
+                {activeNudge.kind === 'timer-done' && (
+                  <button
+                    type='button'
+                    onClick={handleSnoozeTenMins}
+                    className='eink-bordered border-base-content/15 hover:bg-base-200 rounded-full border px-2 py-0.5 text-[11px]'
+                  >
+                    再读 10 分钟
+                  </button>
+                )}
+                <button
+                  type='button'
+                  onClick={handleBubbleTtsClick}
+                  className='btn btn-xs btn-contrast gap-1'
+                >
+                  <MdHeadphones size={13} />
+                  切听书
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -326,13 +559,15 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
         <button
           type='button'
           onClick={() => setPopoverOpen(!isPopoverOpen)}
-          aria-label={isPopoverOpen ? '收起 Noe' : '打开阅读伴侣 Noe'}
-          title='Noe · 阅读伴侣'
+          aria-label={
+            isPopoverOpen ? '收起 Noe' : isReader ? '打开陪读管家 Noe' : '打开阅读伴侣 Noe'
+          }
+          title={isReader ? 'Noe · 陪读管家' : 'Noe · 阅读伴侣'}
           className={clsx(
             'pointer-events-auto eink-bordered bg-base-100 text-base-content border-base-content/15',
             'flex items-center justify-center rounded-full border shadow-md transition-all duration-200 hover:scale-105 active:scale-95',
             isReader
-              ? 'h-11 w-11 opacity-80 hover:opacity-100'
+              ? 'h-11 w-11 opacity-90 hover:opacity-100'
               : 'h-12 w-12 opacity-95 hover:opacity-100',
           )}
         >
