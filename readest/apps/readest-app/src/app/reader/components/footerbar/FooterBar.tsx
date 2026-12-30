@@ -10,6 +10,7 @@ import { FIXED_LAYOUT_FORMATS } from '@/types/book';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useDeviceControlStore } from '@/store/deviceStore';
 import { useThemeStore } from '@/store/themeStore';
+import { useNoeStore } from '@/components/companion/noeStore';
 import { eventDispatcher } from '@/utils/event';
 import type { FooterBarProps, NavigationHandlers, FooterBarChildProps } from './types';
 import { debounce } from '@/utils/debounce';
@@ -166,6 +167,9 @@ const FooterBar: React.FC<FooterBarProps> = ({
     (event: KeyboardEvent | CustomEvent) => {
       if (event instanceof CustomEvent) {
         if (event.detail.keyName === 'Back') {
+          if (useNoeStore.getState().isPopoverOpen) {
+            return false;
+          }
           setHoveredBookKey('');
           (document.activeElement as HTMLElement)?.blur();
           return true;

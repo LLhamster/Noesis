@@ -24,6 +24,7 @@ import {
 import type { Book } from '@/types/book';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useLibraryStore } from '@/store/libraryStore';
+import { usePersonalShelfStore } from '@/store/personalShelfStore';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { navigateToReader } from '@/utils/nav';
@@ -42,6 +43,7 @@ import {
 } from '@/services/cloudBooksCache';
 import CloudBookCard from './CloudBookCard';
 import CloudCategoryView, { getCategoryIcon } from './CloudCategoryView';
+import PersonalFolderPickerModal from './PersonalFolderPickerModal';
 import ThoughtHarnessView from './ThoughtHarnessView';
 
 export type LibrarySourceTab = BookStorageTarget | 'thought';
@@ -102,6 +104,11 @@ export default function LibraryBookSources({
   const account = useSettingsStore((state) => state.settings.googleDrive?.accountLabel);
   const hasCloudAccess = isAdmin ? !!getReadingAssistantSession() : !!account;
   const library = useLibraryStore((state) => state.library);
+  const personalCloudItems = usePersonalShelfStore((state) => state.cloudItems);
+  const syncPersonalShelf = usePersonalShelfStore((state) => state.syncFromServer);
+  const addCloudBookToPersonalShelf = usePersonalShelfStore((state) => state.addCloudBook);
+  const findCloudItemForBook = usePersonalShelfStore((state) => state.findCloudItemForBook);
+  const [shelfPickerBook, setShelfPickerBook] = useState<CloudShelfBook | null>(null);
   const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [books, setBooks] = useState<CloudShelfBook[]>(() =>
     isAdmin ? [] : (getCachedCloudBookshelf() ?? []),
@@ -224,6 +231,12 @@ export default function LibraryBookSources({
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 250);
     return () => clearTimeout(timer);
   }, [query]);
+
+  useEffect(() => {
+    if (source === 'gdrive') {
+      void syncPersonalShelf();
+    }
+  }, [source, syncPersonalShelf]);
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -580,7 +593,7 @@ export default function LibraryBookSources({
       {source !== 'thought' && (
         <section className='flex shrink-0 items-center justify-between px-6 py-2 sm:px-8'>
           <h1 className='text-base font-semibold'>
-            {_(source === 'local' ? 'Local bookshelf' : 'Cloud bookshelf')}
+            {_(source === 'local' ? 'Personal bookshelf' : 'Cloud bookshelf')}
           </h1>
           <div className='flex items-center gap-1'>
             {opening && (
@@ -705,17 +718,24 @@ export default function LibraryBookSources({
                   </p>
                 ) : (
                   <div className='grid grid-cols-3 items-start gap-x-2 gap-y-4 sm:grid-cols-4 sm:gap-x-3 md:grid-cols-6 lg:grid-cols-7 xl:grid-cols-8'>
-                    {pagedBooks.map((book) => (
-                      <CloudBookCard
-                        key={book.path}
-                        source={book}
-                        loading={opening === book.path}
-                        disabled={!!opening || syncing}
-                        onOpen={() => void open(book)}
-                        categories={categories}
-                        onMoveCategory={(nextCatId) => void handleMoveBookCategory(book, nextCatId)}
-                      />
-                    ))}
+                    {pagedBooks.map((book) => {
+                      const inShelf = Boolean(
+                        personalCloudItems.length >= 0 && findCloudItemForBook(book),
+                      );
+                      return (
+                        <CloudBookCard
+                          key={book.path}
+                          source={book}
+                          loading={opening === book.path}
+                          disabled={!!opening || syncing}
+                          onOpen={() => void open(book)}
+                          categories={categories}
+                          onMoveCategory={(nextCatId) => void handleMoveBookCategory(book, nextCatId)}
+                          inPersonalShelf={inShelf}
+                          onAddToPersonalShelf={() => setShelfPickerBook(book)}
+                        />
+                      );
+                    })}
                   </div>
                 )}
 
@@ -809,15 +829,22 @@ export default function LibraryBookSources({
                 </p>
               ) : (
                 <div className='grid grid-cols-3 items-start gap-x-2 gap-y-4 sm:grid-cols-4 sm:gap-x-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7'>
-                  {visibleBooks.map((book) => (
-                    <CloudBookCard
-                      key={book.path}
-                      source={book}
-                      loading={opening === book.path}
-                      disabled={!!opening || syncing}
-                      onOpen={() => void open(book)}
-                    />
-                  ))}
+                  {visibleBooks.map((book) => {
+                    const inShelf = Boolean(
+                      personalCloudItems.length >= 0 && findCloudItemForBook(book),
+                    );
+                    return (
+                      <CloudBookCard
+                        key={book.path}
+                        source={book}
+                        loading={opening === book.path}
+                        disabled={!!opening || syncing}
+                        onOpen={() => void open(book)}
+                        inPersonalShelf={inShelf}
+                        onAddToPersonalShelf={() => setShelfPickerBook(book)}
+                      />
+                    );
+                  })}
                 </div>
               )}
               {hasMore && (
@@ -851,7 +878,7 @@ export default function LibraryBookSources({
       >
         {(() => {
           const tabs = [
-            ['local', MdOutlineLibraryBooks, 'Local bookshelf'],
+            ['local', MdOutlineLibraryBooks, 'Personal bookshelf'],
             ['gdrive', MdOutlineCloud, 'Cloud bookshelf'],
             ...(isAdmin ? ([['thought', MdOutlineForum, '思辨']] as const) : []),
           ] as const;
@@ -895,6 +922,26 @@ export default function LibraryBookSources({
           );
         })()}
       </nav>
+      <PersonalFolderPickerModal
+        isOpen={shelfPickerBook !== null}
+        title={
+          shelfPickerBook && findCloudItemForBook(shelfPickerBook)
+            ? '调整个人书架文件夹'
+            : '加入个人书架'
+        }
+        subtitle={shelfPickerBook?.title}
+        currentFolderId={
+          shelfPickerBook ? (findCloudItemForBook(shelfPickerBook)?.folderId ?? null) : null
+        }
+        confirmLabel={
+          shelfPickerBook && findCloudItemForBook(shelfPickerBook) ? '保存位置' : '加入书架'
+        }
+        onClose={() => setShelfPickerBook(null)}
+        onSelect={async (folderId) => {
+          if (!shelfPickerBook) return;
+          await addCloudBookToPersonalShelf(shelfPickerBook, folderId);
+        }}
+      />
     </>
   );
 }

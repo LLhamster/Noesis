@@ -2,6 +2,7 @@
 
 import BookshelvesDialog from './components/BookshelvesDialog';
 import LibraryBookSources, { type LibrarySourceTab } from './components/LibraryBookSources';
+import PersonalShelfView from './components/PersonalShelfView';
 import { NoeDock } from '@/components/companion/NoeDock';
 import { localShelfBooks } from '@/services/cloudBooks';
 
@@ -2188,7 +2189,28 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
         />
       )}
       <BookshelvesDialog />
-      {bookSource === 'local' && showBookshelf && (
+      {bookSource === 'local' && showBookshelf && librarySearchTarget !== 'text' && (
+        <div
+          key='source-personal-shelf'
+          aria-label={_('Personal bookshelf')}
+          className='flex min-h-0 grow flex-col'
+          style={{
+            paddingRight: `${insets.right}px`,
+            paddingLeft: `${insets.left}px`,
+          }}
+        >
+          <DropIndicator />
+          <PersonalShelfView
+            localBooks={availableLocalBooks}
+            searchQuery={librarySearchQuery}
+            onOpenLocalBook={(book) => navigateToReader(router, [book.hash])}
+            onDeleteLocalBook={handleBookDelete('both')}
+            onImportBooks={setImportMenuAnchor}
+            onGoToCloudLibrary={() => handleBookSourceChange('gdrive')}
+          />
+        </div>
+      )}
+      {bookSource === 'local' && showBookshelf && librarySearchTarget === 'text' && (
         <div
           key='source-local'
           aria-label={_('Your Bookshelf')}

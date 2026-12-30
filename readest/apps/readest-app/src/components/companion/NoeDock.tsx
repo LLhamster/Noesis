@@ -12,6 +12,7 @@ import { useBookDataStore } from '@/store/bookDataStore';
 import { useReaderStore } from '@/store/readerStore';
 import { useBookProgress } from '@/store/readerProgressStore';
 import { saveSysSettings } from '@/helpers/settings';
+import { useKeyDownActions } from '@/hooks/useKeyDownActions';
 import { eventDispatcher } from '@/utils/event';
 import { isForcedMobileLayout } from '@/app/reader/utils/mobileLayout';
 import {
@@ -466,6 +467,26 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
       prevSectionHrefRef.current = currentHref;
     }
   }, [variant, bookKey, progress, getBookData, showNudge, setReaderTimer, isMuted]);
+
+  // Dismiss expanded Noe popover on Android system Back (edge swipe) / Escape,
+  // acquiring native back-key interception only while the popover is open so
+  // Library root Back still exits the app once Noe is closed.
+  useKeyDownActions({
+    onCancel: () => {
+      setPopoverOpen(false);
+      (document.activeElement as HTMLElement)?.blur();
+    },
+    enabled: isPopoverOpen,
+  });
+
+  // Ensure popover state never stays stuck open if NoeDock unmounts across routes
+  useEffect(() => {
+    return () => {
+      if (useNoeStore.getState().isPopoverOpen) {
+        useNoeStore.getState().setPopoverOpen(false);
+      }
+    };
+  }, []);
 
   // Auto-dismiss transient bubble after a short pause
   useEffect(() => {

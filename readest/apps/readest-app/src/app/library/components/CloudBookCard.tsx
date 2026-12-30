@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { MdDriveFileMoveOutline } from 'react-icons/md';
+import { MdBookmarkAdd, MdBookmarkAdded, MdDriveFileMoveOutline } from 'react-icons/md';
 import BookCover from '@/components/BookCover';
 import { loadCloudBookCover, type CloudShelfBook } from '@/services/cloudBooks';
 import type { RemoteCategory } from '@/services/readingAssistant/library';
@@ -12,6 +12,8 @@ export default function CloudBookCard({
   onOpen,
   categories,
   onMoveCategory,
+  inPersonalShelf = false,
+  onAddToPersonalShelf,
 }: {
   source: CloudShelfBook;
   disabled: boolean;
@@ -19,6 +21,8 @@ export default function CloudBookCard({
   onOpen: () => void;
   categories?: RemoteCategory[];
   onMoveCategory?: (categoryId: number) => void;
+  inPersonalShelf?: boolean;
+  onAddToPersonalShelf?: () => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const [cover, setCover] = useState<string>();
@@ -110,51 +114,77 @@ export default function CloudBookCard({
         <p className='text-base-content/60 mt-0.5 truncate text-xs'>{source.author}</p>
       </button>
 
-      {categories && categories.length > 0 && onMoveCategory && (
-        <div className='relative mt-1'>
+      <div className='mt-1 flex items-center justify-between gap-1'>
+        {categories && categories.length > 0 && onMoveCategory ? (
+          <div className='relative min-w-0 flex-1'>
+            <button
+              type='button'
+              disabled={disabled}
+              aria-expanded={pickerOpen}
+              aria-label={`切换 ${source.title} 分类`}
+              onClick={() => setPickerOpen((prev) => !prev)}
+              className='text-base-content/50 hover:text-base-content inline-flex max-w-full items-center gap-1 rounded py-0.5 text-[11px] transition-colors duration-150'
+            >
+              <MdDriveFileMoveOutline className='h-3.5 w-3.5 shrink-0' aria-hidden='true' />
+              <span className='truncate'>{currentCategoryName}</span>
+            </button>
+
+            {pickerOpen && (
+              <div
+                role='menu'
+                className='eink-bordered border-base-300 bg-base-100 absolute start-0 top-full z-30 mt-1 max-h-48 w-36 overflow-y-auto rounded-lg border p-1 shadow-md'
+              >
+                {categories.map((cat) => {
+                  const active = cat.id === source.categoryId;
+                  return (
+                    <button
+                      key={cat.id}
+                      type='button'
+                      role='menuitemradio'
+                      aria-checked={active}
+                      onClick={() => {
+                        setPickerOpen(false);
+                        if (!active) onMoveCategory(cat.id);
+                      }}
+                      className={`block w-full truncate rounded-md px-2 py-1 text-start text-xs transition-colors duration-150 ${
+                        active
+                          ? 'bg-base-content text-base-100 font-medium'
+                          : 'text-base-content/80 hover:bg-base-200'
+                      }`}
+                    >
+                      {cat.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <span />
+        )}
+
+        {onAddToPersonalShelf && (
           <button
             type='button'
             disabled={disabled}
-            aria-expanded={pickerOpen}
-            aria-label={`切换 ${source.title} 分类`}
-            onClick={() => setPickerOpen((prev) => !prev)}
-            className='text-base-content/50 hover:text-base-content inline-flex max-w-full items-center gap-1 rounded py-0.5 text-[11px] transition-colors duration-150'
+            onClick={onAddToPersonalShelf}
+            aria-label={inPersonalShelf ? `${source.title} 已在个人书架` : `将 ${source.title} 加入个人书架`}
+            title={inPersonalShelf ? '已在个人书架（点击调整文件夹）' : '加入个人书架'}
+            className={`inline-flex shrink-0 items-center gap-0.5 rounded py-0.5 text-[11px] transition-colors duration-150 ${
+              inPersonalShelf
+                ? 'text-primary font-medium'
+                : 'text-base-content/55 hover:text-base-content'
+            }`}
           >
-            <MdDriveFileMoveOutline className='h-3.5 w-3.5 shrink-0' aria-hidden='true' />
-            <span className='truncate'>{currentCategoryName}</span>
+            {inPersonalShelf ? (
+              <MdBookmarkAdded className='h-3.5 w-3.5 shrink-0' aria-hidden='true' />
+            ) : (
+              <MdBookmarkAdd className='h-3.5 w-3.5 shrink-0' aria-hidden='true' />
+            )}
+            <span>{inPersonalShelf ? '在书架' : '加书架'}</span>
           </button>
-
-          {pickerOpen && (
-            <div
-              role='menu'
-              className='eink-bordered border-base-300 bg-base-100 absolute start-0 top-full z-30 mt-1 max-h-48 w-36 overflow-y-auto rounded-lg border p-1 shadow-md'
-            >
-              {categories.map((cat) => {
-                const active = cat.id === source.categoryId;
-                return (
-                  <button
-                    key={cat.id}
-                    type='button'
-                    role='menuitemradio'
-                    aria-checked={active}
-                    onClick={() => {
-                      setPickerOpen(false);
-                      if (!active) onMoveCategory(cat.id);
-                    }}
-                    className={`block w-full truncate rounded-md px-2 py-1 text-start text-xs transition-colors duration-150 ${
-                      active
-                        ? 'bg-base-content text-base-100 font-medium'
-                        : 'text-base-content/80 hover:bg-base-200'
-                    }`}
-                  >
-                    {cat.name}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

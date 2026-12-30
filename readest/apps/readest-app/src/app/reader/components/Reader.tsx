@@ -14,6 +14,7 @@ import { useSidebarStore } from '@/store/sidebarStore';
 import { useNotebookStore } from '@/store/notebookStore';
 import { useSettingsStore } from '@/store/settingsStore';
 import { useDeviceControlStore } from '@/store/deviceStore';
+import { useNoeStore } from '@/components/companion/noeStore';
 import { useScreenWakeLock } from '@/hooks/useScreenWakeLock';
 import { useScreenBrightness } from '@/app/reader/hooks/useScreenBrightness';
 import { useTransferQueue } from '@/hooks/useTransferQueue';
@@ -104,6 +105,9 @@ const Reader: React.FC<{ ids?: string }> = ({ ids }) => {
 
   const handleKeyDown = (event: CustomEvent) => {
     if (event.detail.keyName === 'Back') {
+      if (useNoeStore.getState().isPopoverOpen) {
+        return false;
+      }
       const { hoveredBookKey, setHoveredBookKey } = useReaderStore.getState();
       if (hoveredBookKey) {
         setHoveredBookKey('');
