@@ -368,6 +368,7 @@ export const usePagination = (
               const centerStartX = zoneStartX + zoneWidth * 0.375;
               const centerEndX = zoneStartX + zoneWidth * 0.625;
               if (
+                viewSettings.scrolled ||
                 viewSettings.disableClick! ||
                 (screenX >= centerStartX && screenX <= centerEndX)
               ) {
@@ -487,10 +488,14 @@ export const usePagination = (
         ) {
           return;
         }
+        const viewSettings = getViewSettings(bookKey);
+        if (viewSettings?.scrolled) {
+          setHoveredBookKey(hoveredBookKey ? null : bookKey);
+          return;
+        }
         const width = window.innerWidth;
         const leftThreshold = width * 0.5;
         const rightThreshold = width * 0.5;
-        const viewSettings = getViewSettings(bookKey);
         if (!viewSettings?.disableClick) {
           if (clientX < leftThreshold) {
             viewPagination(viewRef.current, viewSettings, 'left');

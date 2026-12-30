@@ -23,12 +23,14 @@ import {
 } from '@/services/readingAssistant/companion';
 import { eventDispatcher } from '@/utils/event';
 import { NoeAvatar } from './NoeAvatar';
+import { createMinuteReaderTimer, getMinuteTimerRemainingMs } from './noeSessionClock';
 import { useNoeStore } from './noeStore';
 import type { NoeReaderRecapResult, NoeReaderRescueResult } from './types';
 
 interface NoeReaderPopoverProps {
   bookKey: string;
-  sessionStartMs: number;
+  getActiveSessionMs: () => number;
+  isSessionRunning: () => boolean;
   onClose: () => void;
   onHideNoe: () => void;
 }
@@ -53,7 +55,8 @@ const extractCurrentSectionPlainText = (
 
 export const NoeReaderPopover: React.FC<NoeReaderPopoverProps> = ({
   bookKey,
-  sessionStartMs,
+  getActiveSessionMs,
+  isSessionRunning,
   onClose,
   onHideNoe,
 }) => {
@@ -91,7 +94,10 @@ export const NoeReaderPopover: React.FC<NoeReaderPopoverProps> = ({
   const ttsEnabled = Boolean(viewState?.ttsEnabled);
   const isMuted = mutedBookKey === bookKey;
 
-  const sessionMinutes = Math.max(1, Math.floor((nowMs - sessionStartMs) / 60_000));
+  const activeSessionMs = getActiveSessionMs();
+  const sessionMinutes = Math.floor(activeSessionMs / 60_000);
+  const sessionDurationLabel =
+    sessionMinutes < 1 ? '本次已读 < 1 分钟' : `本次已读 ${sessionMinutes} 分钟`;
   const chapterIndex = Math.max(1, (progress?.index ?? 0) + 1);
   const sectionLabel = progress?.sectionLabel || `第 ${chapterIndex} 节`;
   const progressPercent =
@@ -198,12 +204,8 @@ export const NoeReaderPopover: React.FC<NoeReaderPopoverProps> = ({
       setReaderTimer(null);
       return;
     }
-    setReaderTimer({
-      mode: 'minutes',
-      bookKey,
-      minutes,
-      targetAt: Date.now() + minutes * 60_000,
-    });
+    const now = Date.now();
+    setReaderTimer(createMinuteReaderTimer(bookKey, minutes, now, isSessionRunning()));
   };
 
   const handleToggleChapterTimer = () => {
@@ -221,7 +223,7 @@ export const NoeReaderPopover: React.FC<NoeReaderPopoverProps> = ({
   const activeTimerForBook = readerTimer && readerTimer.bookKey === bookKey ? readerTimer : null;
   const remainingTimerMins =
     activeTimerForBook?.mode === 'minutes'
-      ? Math.max(1, Math.ceil((activeTimerForBook.targetAt - nowMs) / 60_000))
+      ? Math.max(1, Math.ceil(getMinuteTimerRemainingMs(activeTimerForBook, nowMs) / 60_000))
       : null;
 
   return (
@@ -275,7 +277,7 @@ export const NoeReaderPopover: React.FC<NoeReaderPopoverProps> = ({
         {/* 1. Session pacing strip */}
         <div className='eink-bordered bg-base-200/60 border-base-content/10 rounded-xl border px-3 py-2 text-xs'>
           <div className='flex flex-wrap items-center justify-between gap-2'>
-            <span className='font-medium'>本次已读 {sessionMinutes} 分钟</span>
+            <span className='font-medium'>{sessionDurationLabel}</span>
             <span className='text-base-content/65'>
               {sectionRemainingMins !== null
                 ? `本章约剩 ${sectionRemainingMins} 分钟`

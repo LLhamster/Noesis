@@ -29,6 +29,12 @@ import {
   isLateNightLocalHour,
   shouldShowReaderNoeDock,
 } from './noeNudgeEngine';
+import {
+  NoeSessionClock,
+  createMinuteReaderTimer,
+  getMinuteTimerRemainingMs,
+  syncMinuteTimerWithClock,
+} from './noeSessionClock';
 import type { LibraryBookSnapshot } from './types';
 
 interface NoeDockProps {
@@ -41,7 +47,15 @@ interface NoeDockProps {
 const BUBBLE_AUTO_DISMISS_MS = 8500;
 const SESSION_TICK_INTERVAL_MS = 60_000;
 const TIMER_POLL_INTERVAL_MS = 15_000;
+const ACTIVITY_THROTTLE_MS = 5_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const IFRAME_ACTIVITY_TYPES = new Set([
+  'iframe-single-click',
+  'iframe-wheel',
+  'iframe-keydown',
+  'iframe-mouseup',
+]);
 
 /**
  * Floating Noe companion dock shared between Library and Reader.
@@ -101,7 +115,13 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
   const getViewState = useReaderStore((s) => s.getViewState);
   const progress = useBookProgress(variant === 'reader' ? (bookKey ?? null) : null);
 
-  const sessionStartRef = useRef<number>(Date.now());
+  const sessionClockRef = useRef<NoeSessionClock>(
+    new NoeSessionClock(Date.now(), {
+      initialHidden: typeof document !== 'undefined' ? document.hidden : false,
+      initialFocused: typeof document !== 'undefined' ? document.hasFocus() : true,
+    }),
+  );
+  const lastActivitySignalRef = useRef<number>(0);
   const prevSectionHrefRef = useRef<string | null>(null);
   const halfwayAlertedRef = useRef<boolean>(false);
   const openedBookKeyRef = useRef<string | null>(null);
@@ -176,12 +196,109 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     }
   }, [variant, librarySnapshots, showNudge]);
 
+  // Keep reader session clock & minute countdown in sync with foreground/focus/idle/activity
+  useEffect(() => {
+    if (!isReader || !bookKey || typeof window === 'undefined' || typeof document === 'undefined') {
+      return;
+    }
+
+    const syncTimer = (now: number) => {
+      const current = useNoeStore.getState().readerTimer;
+      if (!current || current.bookKey !== bookKey || current.mode !== 'minutes') return;
+      const synced = syncMinuteTimerWithClock(current, sessionClockRef.current.isRunning(now), now);
+      if (synced !== current) {
+        setReaderTimer(synced);
+      }
+    };
+
+    const noteActivity = () => {
+      const now = Date.now();
+      if (now - lastActivitySignalRef.current < ACTIVITY_THROTTLE_MS) return;
+      lastActivitySignalRef.current = now;
+      sessionClockRef.current.onActivity(now);
+      syncTimer(now);
+    };
+
+    const onVisibilityChange = () => {
+      const now = Date.now();
+      sessionClockRef.current.onVisibilityChange(document.hidden, now);
+      syncTimer(now);
+    };
+
+    const onBlur = () => {
+      const now = Date.now();
+      sessionClockRef.current.onFocusChange(false, now);
+      syncTimer(now);
+    };
+
+    const onFocus = () => {
+      const now = Date.now();
+      sessionClockRef.current.onFocusChange(true, now);
+      syncTimer(now);
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.data &&
+        event.data.bookKey === bookKey &&
+        typeof event.data.type === 'string' &&
+        IFRAME_ACTIVITY_TYPES.has(event.data.type)
+      ) {
+        noteActivity();
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('pointerdown', noteActivity, { passive: true });
+    window.addEventListener('touchstart', noteActivity, { passive: true });
+    window.addEventListener('wheel', noteActivity, { passive: true });
+    window.addEventListener('keydown', noteActivity, { passive: true });
+    window.addEventListener('message', onMessage);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pointerdown', noteActivity);
+      window.removeEventListener('touchstart', noteActivity);
+      window.removeEventListener('wheel', noteActivity);
+      window.removeEventListener('keydown', noteActivity);
+      window.removeEventListener('message', onMessage);
+    };
+  }, [isReader, bookKey, setReaderTimer]);
+
+  // Pause visual-reading clock while TTS narration is active
+  useEffect(() => {
+    if (!isReader || !bookKey) return;
+    const now = Date.now();
+    sessionClockRef.current.onTtsChange(ttsActive, now);
+    const current = useNoeStore.getState().readerTimer;
+    if (current && current.bookKey === bookKey && current.mode === 'minutes') {
+      const synced = syncMinuteTimerWithClock(current, sessionClockRef.current.isRunning(now), now);
+      if (synced !== current) {
+        setReaderTimer(synced);
+      }
+    }
+  }, [isReader, bookKey, ttsActive, setReaderTimer]);
+
   // Reader breakpoint 1: opening a book (reunion / late-night / hello) + 40-minute rest timer
   useEffect(() => {
     if (variant !== 'reader' || !bookKey) return;
     if (openedBookKeyRef.current !== bookKey) {
       openedBookKeyRef.current = bookKey;
-      sessionStartRef.current = Date.now();
+      const now = Date.now();
+      sessionClockRef.current.onVisibilityChange(
+        typeof document !== 'undefined' ? document.hidden : false,
+        now,
+      );
+      sessionClockRef.current.onFocusChange(
+        typeof document !== 'undefined' ? document.hasFocus() : true,
+        now,
+      );
+      sessionClockRef.current.onTtsChange(ttsActive, now);
+      sessionClockRef.current.reset(now);
       prevSectionHrefRef.current = null;
       halfwayAlertedRef.current = false;
 
@@ -220,11 +337,12 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     }
 
     const timer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
+      const now = Date.now();
+      if (!sessionClockRef.current.isRunning(now)) return;
       if (useNoeStore.getState().mutedBookKey === bookKey) return;
       const bookData = getBookData(bookKey);
       const bookTitle = bookData?.book?.title ?? '';
-      const sessionMinutes = (Date.now() - sessionStartRef.current) / 60_000;
+      const sessionMinutes = sessionClockRef.current.getActiveMinutes(now);
       const { lastReaderNudgeAt, lastLongSessionAlertAt } = useNoeStore.getState();
       const nudge = evaluateReaderBreakpointNudge({
         event: 'session-tick',
@@ -232,6 +350,7 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
         sessionMinutes,
         lastShownAt: lastReaderNudgeAt,
         lastLongSessionAlertAt,
+        nowMs: now,
       });
       if (nudge) {
         showNudge(nudge, 'reader');
@@ -242,24 +361,34 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [variant, bookKey]);
 
-  // Reader companion custom minute timer watcher
+  // Reader companion custom minute timer watcher (pauses with reading clock)
   useEffect(() => {
     if (!isReader || !bookKey) return;
     if (!readerTimer || readerTimer.bookKey !== bookKey || readerTimer.mode !== 'minutes') {
       return;
     }
     const check = () => {
+      const now = Date.now();
       const current = useNoeStore.getState().readerTimer;
       if (!current || current.bookKey !== bookKey || current.mode !== 'minutes') return;
-      if (Date.now() >= current.targetAt) {
+      const running = sessionClockRef.current.isRunning(now);
+      const synced = syncMinuteTimerWithClock(current, running, now);
+      if (!synced) {
+        setReaderTimer(null);
+        return;
+      }
+      if (synced !== current) {
+        setReaderTimer(synced);
+      }
+      if (synced.runningSinceMs !== null && getMinuteTimerRemainingMs(synced, now) <= 0) {
         setReaderTimer(null);
         showNudge(
           {
-            id: `reader-timer-${Date.now()}`,
+            id: `reader-timer-${now}`,
             kind: 'timer-done',
             mood: 'rest',
-            text: `定好的 ${current.minutes} 分钟到点啦！歇歇眼睛，或者切听书闭眼听？`,
-            createdAt: Date.now(),
+            text: `定好的 ${synced.minutes} 分钟到点啦！歇歇眼睛，或者切听书闭眼听？`,
+            createdAt: now,
             action: 'tts',
           },
           'reader',
@@ -274,9 +403,11 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
   // Reader breakpoint 2: chapter completion (including chapter-timer trigger) & halfway milestone
   useEffect(() => {
     if (variant !== 'reader' || !bookKey || !progress) return;
+    const now = Date.now();
+    sessionClockRef.current.onActivity(now);
     const currentHref = progress.sectionHref ?? null;
     const bookTitle = getBookData(bookKey)?.book?.title ?? '';
-    const sessionMinutes = (Date.now() - sessionStartRef.current) / 60_000;
+    const sessionMinutes = sessionClockRef.current.getActiveMinutes(now);
 
     if (
       !isMuted &&
@@ -389,13 +520,11 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
 
   const handleSnoozeTenMins = () => {
     if (!bookKey) return;
+    const now = Date.now();
     dismissNudge();
-    setReaderTimer({
-      mode: 'minutes',
-      bookKey,
-      minutes: 10,
-      targetAt: Date.now() + 10 * 60_000,
-    });
+    setReaderTimer(
+      createMinuteReaderTimer(bookKey, 10, now, sessionClockRef.current.isRunning(now)),
+    );
   };
 
   // Plan A: in reader, stay completely invisible during immersive reading
@@ -479,7 +608,8 @@ const NoeDockActive: React.FC<NoeDockProps> = ({
               (isReader && bookKey ? (
                 <NoeReaderPopover
                   bookKey={bookKey}
-                  sessionStartMs={sessionStartRef.current}
+                  getActiveSessionMs={() => sessionClockRef.current.getActiveMs(Date.now())}
+                  isSessionRunning={() => sessionClockRef.current.isRunning(Date.now())}
                   onClose={() => setPopoverOpen(false)}
                   onHideNoe={handleHideNoe}
                 />

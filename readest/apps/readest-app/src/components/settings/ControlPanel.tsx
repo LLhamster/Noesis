@@ -509,7 +509,9 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
       <BoxedList title={_('Pagination')} data-setting-id='settings.control.clickToPaginate'>
         <SettingsSwitchRow
           label={appService?.isMobileApp ? _('Tap to Paginate') : _('Click to Paginate')}
+          description={viewSettings.scrolled ? _('Disabled in scrolled mode') : undefined}
           checked={!isDisableClick}
+          disabled={viewSettings.scrolled}
           onChange={() => setIsDisableClick(!isDisableClick)}
         />
         <SettingsSwitchRow
@@ -521,14 +523,14 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
         <SettingsSwitchRow
           label={appService?.isMobileApp ? _('Tap Both Sides') : _('Click Both Sides')}
           checked={fullscreenClickArea}
-          disabled={isDisableClick}
+          disabled={isDisableClick || viewSettings.scrolled}
           onChange={() => setFullscreenClickArea(!fullscreenClickArea)}
           data-setting-id='settings.control.clickBothSides'
         />
         <SettingsSwitchRow
           label={appService?.isMobileApp ? _('Swap Tap Sides') : _('Swap Click Sides')}
           checked={swapClickArea}
-          disabled={isDisableClick || fullscreenClickArea}
+          disabled={isDisableClick || fullscreenClickArea || viewSettings.scrolled}
           onChange={() => setSwapClickArea(!swapClickArea)}
           data-setting-id='settings.control.swapClickSides'
         />

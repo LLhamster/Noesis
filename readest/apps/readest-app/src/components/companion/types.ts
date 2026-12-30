@@ -80,7 +80,9 @@ export type NoeReaderTimerState =
       mode: 'minutes';
       bookKey: string;
       minutes: number;
-      targetAt: number;
+      remainingMs: number;
+      runningSinceMs: number | null;
+      pausedAtMs: number | null;
     }
   | {
       mode: 'chapter';
