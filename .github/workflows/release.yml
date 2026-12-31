@@ -284,27 +284,26 @@ jobs:
           pnpm tauri ios init --ci
           pnpm tauri icon ../../data/icons/readest-book.png
 
-          pnpm build
-          pnpm upload-sourcemaps
+          ruby -ryaml -e '
+            p = "src-tauri/gen/apple/project.yml"
+            y = YAML.load_file(p)
+            base = y.dig("settingGroups", "app", "base") || {}
+            base["CODE_SIGNING_ALLOWED"] = "NO"
+            base["CODE_SIGNING_REQUIRED"] = "NO"
+            base["CODE_SIGN_IDENTITY"] = ""
+            base["CODE_SIGN_STYLE"] = "Manual"
+            base.delete("DEVELOPMENT_TEAM")
+            File.write(p, YAML.dump(y))
+          '
+          (cd src-tauri/gen/apple && xcodegen generate)
 
-          if [ -d src-tauri/gen/apple/Readest.xcworkspace ]; then
-            XCODE_ARGS=(-workspace src-tauri/gen/apple/Readest.xcworkspace)
-          else
-            XCODE_ARGS=(-project src-tauri/gen/apple/Readest.xcodeproj)
+          pnpm tauri ios build --ci || true
+
+          app_path=$(find src-tauri/gen/apple -name "Readest.app" -path "*.xcarchive/Products/Applications/*" | head -n 1)
+          if [ -z "$app_path" ]; then
+            echo "::error::Readest.app not found in xcarchive; iOS archive build failed."
+            exit 1
           fi
-
-          xcodebuild \
-            "${XCODE_ARGS[@]}" \
-            -scheme Readest_iOS \
-            -configuration release \
-            -sdk iphoneos \
-            -destination "generic/platform=iOS" \
-            -archivePath "$RUNNER_TEMP/Readest.xcarchive" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            archive
 
           version=${{ needs.get-release.outputs.release_version }}
           ipa_name="Readest_${version}_ios_unsigned.ipa"
@@ -312,7 +311,7 @@ jobs:
 
           rm -rf "$RUNNER_TEMP/ipa"
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$RUNNER_TEMP/Readest.xcarchive/Products/Applications/Readest.app" "$RUNNER_TEMP/ipa/Payload/"
+          cp -R "$app_path" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -qr "$ipa_path" Payload)
 
           gh release upload "${{ needs.get-release.outputs.release_tag }}" "$ipa_path" --clobber
