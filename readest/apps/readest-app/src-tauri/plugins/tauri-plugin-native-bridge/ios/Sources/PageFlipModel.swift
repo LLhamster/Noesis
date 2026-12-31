@@ -107,7 +107,10 @@ final class PageFlipModel {
   private static let hingeRotation = maxPressedRollTilt * gestureRollTiltRate
   private static let hingeChordX = minPressedEdgeX / cos(hingeRotation)
   private static let quadrature: [Double] = (0..<segments * 2).map { i in
-    (Double(i / 2) + 0.5 + (i % 2 == 0 ? -1 : 1) * 0.5 / sqrt(3.0)) / Double(segments)
+    let segmentIndex = Double(i / 2)
+    let sign: Double = (i % 2 == 0) ? -1.0 : 1.0
+    let offset = sign * 0.5 / sqrt(3.0)
+    return (segmentIndex + 0.5 + offset) / Double(segments)
   }
 
   private enum Phase { case idle, drag, press, turn, unturn, revert, completed }
