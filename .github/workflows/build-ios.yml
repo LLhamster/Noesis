@@ -1,0 +1,133 @@
+name: Build iOS / iPadOS (Unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_to_latest_release:
+        description: '同时上传到最新的 GitHub Release 页面'
+        type: boolean
+        default: true
+
+permissions: read-all
+
+jobs:
+  build-ios:
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: readest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Initialize git submodules
+        run: git submodule update --init --recursive
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: readest/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Copy pdfjs-dist and simplecc-dist to public directory
+        run: pnpm --filter @readest/readest-app setup-vendors
+
+      - name: Install Rust stable (aarch64-apple-ios)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: readest
+          key: macos-latest-ios-arm64-cargo
+
+      - name: Create .env.local for Next.js
+        shell: bash
+        run: |
+          {
+            echo "NEXT_PUBLIC_APP_PLATFORM=tauri"
+            if [ -n "${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}" ]; then
+              echo "NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}"
+            fi
+            if [ -n "${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}" ]; then
+              echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}"
+            fi
+          } >> apps/readest-app/.env.local
+
+      - name: Build unsigned iOS/iPadOS IPA
+        id: build-ipa
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+          cd apps/readest-app
+          version=$(node -p "require('./package.json').version")
+
+          rm -rf src-tauri/gen/apple
+          pnpm tauri ios init --ci
+          pnpm tauri icon ../../data/icons/readest-book.png
+
+          pnpm build
+          pnpm upload-sourcemaps
+
+          if [ -d src-tauri/gen/apple/Readest.xcworkspace ]; then
+            XCODE_ARGS=(-workspace src-tauri/gen/apple/Readest.xcworkspace)
+          else
+            XCODE_ARGS=(-project src-tauri/gen/apple/Readest.xcodeproj)
+          fi
+
+          xcodebuild \
+            "${XCODE_ARGS[@]}" \
+            -scheme Readest_iOS \
+            -configuration release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Readest.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            archive
+
+          ipa_name="Readest_${version}_ios_unsigned.ipa"
+          ipa_path="$PWD/$ipa_name"
+
+          rm -rf "$RUNNER_TEMP/ipa"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/Readest.xcarchive/Products/Applications/Readest.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qr "$ipa_path" Payload)
+
+          echo "ipa_name=$ipa_name" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=readest/apps/readest-app/$ipa_name" >> "$GITHUB_OUTPUT"
+
+      - name: Upload IPA as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build-ipa.outputs.ipa_name }}
+          path: ${{ steps.build-ipa.outputs.ipa_path }}
+          retention-days: 30
+
+      - name: Upload IPA to latest GitHub Release
+        if: ${{ inputs.upload_to_latest_release }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName -q .tagName)
+          gh release upload "$tag" "apps/readest-app/${{ steps.build-ipa.outputs.ipa_name }}" --clobber

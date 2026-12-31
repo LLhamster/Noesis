@@ -106,6 +106,10 @@ jobs:
             arch: universal
             rust_target: x86_64-apple-darwin,aarch64-apple-darwin
             args: '--target universal-apple-darwin'
+          - os: macos-latest
+            release: ios
+            arch: arm64
+            rust_target: aarch64-apple-ios
           - os: windows-latest
             release: windows
             arch: x86_64
@@ -265,10 +269,58 @@ jobs:
           pnpm tauri signer sign "$apk"
           gh release upload "${{ needs.get-release.outputs.release_tag }}" "$apk.sig" --clobber
 
+      - name: Build and upload iOS/iPadOS unsigned IPA
+        if: matrix.config.release == 'ios'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_OPTIONS: '--max-old-space-size=8192'
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+          cd apps/readest-app
+          rm -rf src-tauri/gen/apple
+          pnpm tauri ios init --ci
+          pnpm tauri icon ../../data/icons/readest-book.png
+
+          pnpm build
+          pnpm upload-sourcemaps
+
+          if [ -d src-tauri/gen/apple/Readest.xcworkspace ]; then
+            XCODE_ARGS=(-workspace src-tauri/gen/apple/Readest.xcworkspace)
+          else
+            XCODE_ARGS=(-project src-tauri/gen/apple/Readest.xcodeproj)
+          fi
+
+          xcodebuild \
+            "${XCODE_ARGS[@]}" \
+            -scheme Readest_iOS \
+            -configuration release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Readest.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            archive
+
+          version=${{ needs.get-release.outputs.release_version }}
+          ipa_name="Readest_${version}_ios_unsigned.ipa"
+          ipa_path="$PWD/$ipa_name"
+
+          rm -rf "$RUNNER_TEMP/ipa"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/Readest.xcarchive/Products/Applications/Readest.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qr "$ipa_path" Payload)
+
+          gh release upload "${{ needs.get-release.outputs.release_tag }}" "$ipa_path" --clobber
+
       - name: Build and upload desktop bundles (macOS & Windows)
         uses: tauri-apps/tauri-action@v0
         id: tauri
-        if: matrix.config.release != 'android'
+        if: matrix.config.release != 'android' && matrix.config.release != 'ios'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -282,7 +334,7 @@ jobs:
           args: ${{ matrix.config.args || '' }}
 
       - name: Upload release-notes.json to GitHub Release
-        if: matrix.config.release != 'android'
+        if: matrix.config.release != 'android' && matrix.config.release != 'ios'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
