@@ -19,6 +19,7 @@ import {
   type ReadingAssistantRole,
   type ReadingAssistantSession,
 } from '@/services/readingAssistant/client';
+import { usePersonalShelfStore } from '@/store/personalShelfStore';
 
 export type AuthUser = User & {
   username?: string;
@@ -78,6 +79,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setToken(null);
       setUser(null);
     }
+    usePersonalShelfStore.getState().hydrateFromCache();
   }, []);
 
   useEffect(() => {
@@ -136,6 +138,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     void logoutReadingAssistant();
     setToken(null);
     setUser(null);
+    usePersonalShelfStore.getState().hydrateFromCache();
   }, []);
 
   const refresh = useCallback(async () => {

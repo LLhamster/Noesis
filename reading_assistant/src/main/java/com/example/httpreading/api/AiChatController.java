@@ -83,11 +83,6 @@ public class AiChatController {
         return CommonResponse.success(response);
     }
 
-    @GetMapping
-    public CommonResponse<AiChatResponse> getAnswer(@Valid @RequestBody AiChatRequest body, HttpServletRequest request) {
-        return chat(body, request);
-    }
-
     @GetMapping("/books/{bookId}/conversations")
     public CommonResponse<List<ConversationView>> listConversations(@PathVariable Long bookId,
                                                                     HttpServletRequest request) {

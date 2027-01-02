@@ -26,7 +26,6 @@ interface NoeState {
   setPopoverOpen: (open: boolean) => void;
   setRecommendMode: (mode: NoeRecommendMode) => void;
   appendTurn: (turn: NoeChatTurn) => void;
-  clearTurns: () => void;
   setMutedBookKey: (bookKey: string | null) => void;
   setReaderTimer: (timer: NoeReaderTimerState | null) => void;
   setPendingReaderAction: (action: 'recap' | 'rescue' | null) => void;
@@ -76,8 +75,6 @@ export const useNoeStore = create<NoeState>((set) => ({
       turns: [...state.turns, turn].slice(-MAX_IN_MEMORY_TURNS),
       mood: turn.mood ?? state.mood,
     })),
-
-  clearTurns: () => set({ turns: [] }),
 
   setMutedBookKey: (bookKey) => set({ mutedBookKey: bookKey }),
 

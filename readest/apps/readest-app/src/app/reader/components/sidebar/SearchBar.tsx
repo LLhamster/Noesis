@@ -256,8 +256,71 @@ const SearchBar: React.FC<SearchBarProps> = ({ isVisible, bookKey, onHideSearchB
               results.push({ index: event.result.index, label: event.result.label, subitems });
               setSearchResults(bookKey, [...results]);
             }
-          } else if (event.type === 'book-error' || event.type === 'book-skipped') {
-            const code = event.type === 'book-error' ? event.code : undefined;
+          } else if (event.type === 'book-skipped') {
+            // Cloud-only / streamed books have no local file on disk, so
+            // searchLibraryBooks skips them as unavailable. Fall back to the
+            // already-mounted FoliateView's in-memory search when available.
+            const fallbackView = getView(bookKey);
+            if (fallbackView) {
+              const sectionMatches: BookSearchMatch[] = [];
+              const viewSearchOpts = {
+                ...searchConfig,
+                query: term,
+                ...(sectionIndex != null ? { index: sectionIndex } : {}),
+              };
+              for await (const item of fallbackView.search(viewSearchOpts)) {
+                if (stopped()) return;
+                if (item === 'done') break;
+                if (typeof item === 'object' && item !== null) {
+                  if ('progress' in item && typeof item.progress === 'number') {
+                    setSearchProgress(bookKey, item.progress);
+                  } else if ('subitems' in item && Array.isArray(item.subitems)) {
+                    const subitems = item.subitems as BookSearchMatch[];
+                    if (subitems.length) {
+                      results.push({
+                        index: (item as BookSearchResult).index ?? 0,
+                        label: (item as BookSearchResult).label ?? '',
+                        subitems,
+                      });
+                      setSearchResults(bookKey, [...results]);
+                    }
+                  } else if ('cfi' in item && typeof item.cfi === 'string') {
+                    sectionMatches.push(item as unknown as BookSearchMatch);
+                    setSearchResults(bookKey, [
+                      {
+                        index: sectionIndex ?? 0,
+                        label: progress?.sectionLabel ?? '',
+                        subitems: [...sectionMatches],
+                      },
+                    ]);
+                  }
+                }
+                await new Promise((resolve) => setTimeout(resolve, 0));
+              }
+              if (stopped()) return;
+              if (sectionMatches.length > 0) {
+                results.push({
+                  index: sectionIndex ?? 0,
+                  label: progress?.sectionLabel ?? '',
+                  subitems: sectionMatches,
+                });
+              }
+              setSearchError(bookKey, null);
+              setSearchStatus(bookKey, 'completed');
+              setSearchResults(bookKey, [...results]);
+              setSearchProgress(bookKey, 1);
+              if (results.length > 0) {
+                addToHistory(term);
+              }
+              return;
+            }
+            setSearchError(bookKey, _('Search failed'));
+            setSearchResults(bookKey, []);
+            setSearchStatus(bookKey, 'completed');
+            setSearchProgress(bookKey, 1);
+            return;
+          } else if (event.type === 'book-error') {
+            const code = event.code;
             const message =
               code === 'INVALID_REGEX'
                 ? _('Invalid regular expression')
@@ -266,7 +329,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ isVisible, bookKey, onHideSearchB
                   : code === 'FUZZY_QUERY_TOO_LONG'
                     ? _('Search query is too long')
                     : _('Search failed');
-            if (event.type === 'book-error' && !code) {
+            if (!code) {
               console.error('search failed:', event.error);
             }
             setSearchError(bookKey, message);

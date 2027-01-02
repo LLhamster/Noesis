@@ -87,12 +87,6 @@ class SecurityConfigTest {
     }
 
     @Test
-    void permitsMobileBookReadEndpoints() throws Exception {
-        mockMvc.perform(get("/api/mobile/books/probe"))
-            .andExpect(status().isOk());
-    }
-
-    @Test
     void keepsMcpEndpointsAvailableForConfiguredLocalClient() throws Exception {
         mockMvc.perform(get("/mcp/probe"))
             .andExpect(status().isOk());
@@ -126,7 +120,6 @@ class SecurityConfigTest {
             "/api/client/books/probe",
             "/api/client/books",
             "/api/auth/session",
-            "/api/mobile/books/probe",
             "/mcp/probe"
         })
         String probe() {

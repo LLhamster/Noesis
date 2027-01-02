@@ -160,4 +160,33 @@ describe('SearchBar', () => {
 
     expect(mocks.searchLibraryBooks.mock.calls[0]![3].maxResultsPerBook).toBe(Infinity);
   });
+
+  it('falls back to in-memory view search when local file is unavailable (cloud book)', async () => {
+    mocks.progress = null;
+    mocks.viewAvailable = true;
+    mocks.searchLibraryBooks.mockImplementation(async function* () {
+      yield { type: 'book-skipped', book: { hash: 'book-hash' }, reason: 'unavailable' };
+    });
+    mocks.viewSearch.mockImplementation(async function* () {
+      yield { progress: 0.5 };
+      yield {
+        index: 2,
+        label: 'Chapter 2',
+        subitems: [{ cfi: 'epubcfi(/6/4!/4/2)', excerpt: { pre: 'a ', match: 'alice', post: ' b' } }],
+      };
+      yield 'done';
+    });
+
+    await renderBar();
+
+    expect(mocks.viewSearch).toHaveBeenCalledTimes(1);
+    expect(mocks.setSearchError).toHaveBeenLastCalledWith('book-1', null);
+    expect(mocks.setSearchResults).toHaveBeenLastCalledWith('book-1', [
+      {
+        index: 2,
+        label: 'Chapter 2',
+        subitems: [{ cfi: 'epubcfi(/6/4!/4/2)', excerpt: { pre: 'a ', match: 'alice', post: ' b' } }],
+      },
+    ]);
+  });
 });

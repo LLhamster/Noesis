@@ -6,7 +6,7 @@ import type { Book } from '@/types/book';
 import { page, userEvent } from 'vitest/browser';
 import '@/styles/globals.css';
 import { syncBooksToBackend } from '@/services/readingAssistant/bookSync';
-import { openCloudBookOnline, downloadCloudBookToLocal } from '@/services/cloudBooks';
+import { openCloudBookOnline } from '@/services/cloudBooks';
 
 const state = vi.hoisted(() => ({
   cover: null as Blob | null,
@@ -39,8 +39,6 @@ vi.mock('@/services/cloudBooks', () => ({
   getCachedCloudBookshelf: () => undefined,
   loadCloudBookCover: async () => state.cover,
   openCloudBookOnline: vi.fn(),
-  downloadCloudBookToLocal: vi.fn(),
-  uploadLocalBookToCloud: vi.fn(),
 }));
 
 vi.mock('@/services/readingAssistant/bookSync', () => ({ syncBooksToBackend: vi.fn() }));
@@ -140,7 +138,6 @@ it.each(
   }
   await userEvent.click(screen.getByRole('button', { name: cloud.title }));
   expect(openCloudBookOnline).toHaveBeenCalledWith(cloud);
-  expect(downloadCloudBookToLocal).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button', { name: 'Sync cloud books to backend' }));
   await waitFor(() =>
     expect(syncBooksToBackend).toHaveBeenCalledWith(

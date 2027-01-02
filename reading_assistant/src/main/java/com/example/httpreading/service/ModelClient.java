@@ -294,62 +294,6 @@ public class ModelClient {
     }
 
     /**
-     * 调用 Kimi embedding API，将文本转为 1024 维向量
-     * @param text 输入文本（最长支持 512 字符，超过则截断）
-     * @return 1024 维向量列表
-     */
-    public List<Float> embedding(String text) {
-        try {
-            // 截断超长文本（embedding 模型最大输入 512 字符）
-            if (text != null && text.length() > 512) {
-                text = text.substring(0, 512);
-            }
-
-            JSONObject root = new JSONObject();
-            root.put("model", "moonshot-text-embedding-v1");
-            root.put("input", text);
-
-            MediaType mediaType = MediaType.parse("application/json");
-            RequestBody body = RequestBody.create(mediaType, root.toString());
-
-            Request.Builder builder = new Request.Builder()
-                    .url("https://api.moonshot.cn/v1/embeddings")
-                    .method("POST", body)
-                    .addHeader("Content-Type", "application/json");
-            if (apiKey != null && !apiKey.isBlank()) {
-                builder.addHeader("Authorization", "Bearer " + apiKey);
-            }
-
-            Request request = builder.build();
-            try (Response response = HTTP_CLIENT.newCall(request).execute()) {
-
-                if (!response.isSuccessful()) {
-                    System.out.println("Embedding HTTP error: " + response.code() + " " + response.message());
-                    return new ArrayList<>();
-                }
-
-                String raw = response.body().string();
-                JSONObject json = new JSONObject(raw);
-                JSONArray data = json.optJSONArray("data");
-                if (data != null && data.length() > 0) {
-                    JSONArray embedding = data.getJSONObject(0).optJSONArray("embedding");
-                    if (embedding != null) {
-                        List<Float> result = new ArrayList<>(embedding.length());
-                        for (int i = 0; i < embedding.length(); i++) {
-                            result.add((float) embedding.getDouble(i));
-                        }
-                        return result;
-                    }
-                }
-                return new ArrayList<>();
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-            return new ArrayList<>();
-        }
-    }
-
-    /**
      * 调用 DashScope embedding API，将文本转为向量
      * @param text 输入文本（DashScope 支持较长的输入）
      * @return 向量列表
@@ -373,7 +317,7 @@ public class ModelClient {
             try (Response response = HTTP_CLIENT.newCall(request).execute()) {
 
                 if (!response.isSuccessful()) {
-                    System.out.println("DashScope Embedding HTTP error: " + response.code() + " " + response.message());
+                    log.warn("DashScope Embedding HTTP error: {} {}", response.code(), response.message());
                     return new ArrayList<>();
                 }
 
@@ -393,7 +337,7 @@ public class ModelClient {
                 return new ArrayList<>();
             }
         } catch (IOException e) {
-            e.printStackTrace();
+            log.error("DashScope Embedding request failed", e);
             return new ArrayList<>();
         }
     }

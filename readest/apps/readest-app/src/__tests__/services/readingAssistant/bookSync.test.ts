@@ -54,7 +54,6 @@ vi.mock('@/services/readingAssistant/library', () => ({
 }));
 vi.mock('@/services/readingAssistant/bookMetadata', () => ({
   readCloudImportMetadata: state.metadata,
-  extractCloudBookSections: state.sections,
 }));
 vi.mock('@/services/sync/providers/gdrive/buildGoogleDriveProvider', () => ({
   buildGoogleDriveProvider: state.provider,

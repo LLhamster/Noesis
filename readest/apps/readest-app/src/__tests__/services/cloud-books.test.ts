@@ -5,8 +5,6 @@ import {
   getCachedCloudBookshelf,
   loadCloudBookshelf,
   openCloudBookOnline,
-  downloadCloudBookToLocal,
-  uploadLocalBookToCloud,
   localShelfBooks,
   clearCloudBooksCache,
   loadCloudBookCover,
@@ -123,33 +121,6 @@ it('denies cloud content offline or without an authorized Google account', async
   Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   state.account = '';
   await expect(loadCloudBookshelf()).rejects.toThrow('Connect Google Drive');
-});
-it('persists a local copy only for an explicit download', async () => {
-  await downloadCloudBookToLocal(source);
-  expect(state.importBook).toHaveBeenCalledWith(expect.any(File), []);
-  expect(state.updateBooks).toHaveBeenCalledWith(expect.anything(), [book]);
-  expect(state.writeBinary).not.toHaveBeenCalled();
-  expect(state.writeText).not.toHaveBeenCalled();
-});
-it('uploads only on request and leaves the local shelf unchanged', async () => {
-  await uploadLocalBookToCloud(book);
-  expect(state.writeBinary).toHaveBeenCalledTimes(1);
-  const payload = JSON.parse(state.writeText.mock.calls[0]![1]) as { books: Book[] };
-  expect(payload.books[0]?.title).toBe('Local');
-  expect(payload.books[0]?.progress).toBeUndefined();
-  expect(state.importBook).not.toHaveBeenCalled();
-  expect(state.updateBooks).not.toHaveBeenCalled();
-});
-it('extracts and uploads cover.png from EPUB when local cover file is missing', async () => {
-  const coverBytes = new TextEncoder().encode('png').buffer;
-  state.extractCover.mockResolvedValueOnce(coverBytes);
-  await uploadLocalBookToCloud(book);
-  expect(state.writeBinary).toHaveBeenCalledTimes(2);
-  expect(state.writeBinary).toHaveBeenLastCalledWith(
-    expect.stringMatching(/\/cover\.png$/),
-    coverBytes,
-    'image/png',
-  );
 });
 it('filters metadata-only and deleted records out of the local shelf', async () => {
   const offline = { ...book, hash: 'missing' };
@@ -360,19 +331,6 @@ it('does not download the full EPUB when cover.png is missing', async () => {
   state.readBinary.mockResolvedValueOnce(null);
   expect(await loadCloudBookCover({ ...source, coverPath: undefined })).toBeNull();
   expect(state.readBinary).not.toHaveBeenCalled();
-});
-
-it('skips uploading to Google Drive when a book with the same title and author already exists', async () => {
-  const existingHash = 'c'.repeat(32);
-  state.readText.mockResolvedValueOnce(
-    JSON.stringify({
-      schemaVersion: 1,
-      books: [{ hash: existingHash, format: 'PDF', title: 'Local', author: 'Writer' }],
-    }),
-  );
-  await uploadLocalBookToCloud(book);
-  expect(state.writeBinary).not.toHaveBeenCalled();
-  expect(state.writeText).not.toHaveBeenCalled();
 });
 
 it('does not clobber admin cloudBooksMemory when getCachedCloudBookshelf runs while googleDrive accountLabel is set', () => {

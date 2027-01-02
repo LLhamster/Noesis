@@ -118,6 +118,7 @@ export const personalShelfItemToCloudBook = (item: PersonalShelfItem): CloudShel
 };
 
 interface PersonalShelfState {
+  scopeKey: string | null;
   folders: PersonalShelfFolder[];
   cloudItems: PersonalShelfItem[];
   localBookFolders: Record<string, number>;
@@ -140,6 +141,7 @@ interface PersonalShelfState {
 }
 
 export const usePersonalShelfStore = create<PersonalShelfState>((set, get) => ({
+  scopeKey: null,
   folders: [],
   cloudItems: [],
   localBookFolders: {},
@@ -149,29 +151,41 @@ export const usePersonalShelfStore = create<PersonalShelfState>((set, get) => ({
   error: null,
 
   hydrateFromCache: () => {
+    const nextScopeKey = getStorageScopeKey();
     const cached = readShelfCache();
     const localBookFolders = readLocalBookFolders();
     const validFolderIds = new Set(cached.folders.map((f) => f.id));
     const currentActive = get().activeFolderId;
     set({
+      scopeKey: nextScopeKey,
       folders: cached.folders,
       cloudItems: cached.items,
       localBookFolders,
       activeFolderId:
         currentActive !== null && validFolderIds.has(currentActive) ? currentActive : null,
       loaded: true,
+      syncing: false,
+      error: null,
     });
   },
 
   syncFromServer: async () => {
+    const nextScopeKey = getStorageScopeKey();
     const cached = readShelfCache();
     const localBookFolders = readLocalBookFolders();
-    if (!get().loaded) {
+    if (!get().loaded || get().scopeKey !== nextScopeKey) {
+      const validFolderIds = new Set(cached.folders.map((f) => f.id));
+      const currentActive = get().activeFolderId;
       set({
+        scopeKey: nextScopeKey,
         folders: cached.folders,
         cloudItems: cached.items,
         localBookFolders,
+        activeFolderId:
+          currentActive !== null && validFolderIds.has(currentActive) ? currentActive : null,
         loaded: true,
+        syncing: false,
+        error: null,
       });
     }
     if (!hasPersonalShelfSyncSession()) {

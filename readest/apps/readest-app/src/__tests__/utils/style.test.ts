@@ -764,6 +764,27 @@ describe('transformStylesheet', () => {
       expect(result).toContain('@media (min-width: 0px) {');
     });
   });
+
+  describe('dark mode low-contrast text color rewrite', () => {
+    it('rewrites dark gray headings and inline colors to theme foreground in dark mode', () => {
+      localStorage.setItem('themeMode', 'dark');
+      localStorage.setItem('themeColor', 'default');
+      localStorage.setItem('systemIsDarkMode', 'false');
+      try {
+        const sheet =
+          'h2 { color: #333; border-color: #333; } .sub { color: rgb(51, 51, 51); } .accent { color: #c0392b; }';
+        const rewritten = transformStylesheet(sheet, VW, VH, VERTICAL);
+        expect(rewritten).toContain('h2 { color: var(--theme-fg-color); border-color: #333; }');
+        expect(rewritten).toContain('.sub { color: var(--theme-fg-color); }');
+        expect(rewritten).toContain('.accent { color: #c0392b; }');
+
+        const inline = transformStylesheet('color: #444; font-weight: bold;', VW, VH, VERTICAL);
+        expect(inline).toContain('color: var(--theme-fg-color)');
+      } finally {
+        localStorage.removeItem('themeMode');
+      }
+    });
+  });
 });
 
 describe('getFootnoteStyles', () => {

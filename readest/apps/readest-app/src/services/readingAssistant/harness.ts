@@ -190,22 +190,6 @@ export const createHarnessSubject = (input: {
     body: JSON.stringify(input),
   });
 
-export const updateHarnessSubject = (
-  subjectId: number,
-  input: {
-    type?: HarnessSubjectType;
-    title?: string;
-    author?: string;
-    tags?: string[];
-    summary?: string;
-    status?: HarnessSubjectStatus;
-  },
-): Promise<HarnessSubjectSummary> =>
-  requestJson<HarnessSubjectSummary>(`/api/client/harness/subjects/${subjectId}`, {
-    method: 'PUT',
-    body: JSON.stringify(input),
-  });
-
 export const deleteHarnessSubject = (subjectId: number): Promise<void> =>
   requestJson<null>(`/api/client/harness/subjects/${subjectId}`, {
     method: 'DELETE',
@@ -244,22 +228,6 @@ export const updateHarnessInquiry = (
 
 export const getHarnessSessionDetail = (sessionId: number): Promise<HarnessSessionDetail> =>
   requestJson<HarnessSessionDetail>(`/api/client/harness/sessions/${sessionId}`);
-
-export const sendHarnessChat = (input: {
-  message: string;
-  sessionId?: number | null;
-  subjectId?: number | null;
-  inquiryId?: number | null;
-}): Promise<HarnessChatResponse> =>
-  requestJson<HarnessChatResponse>('/api/client/harness/chat', {
-    method: 'POST',
-    body: JSON.stringify({
-      message: input.message,
-      ...(input.sessionId ? { sessionId: input.sessionId } : {}),
-      ...(input.subjectId ? { subjectId: input.subjectId } : {}),
-      ...(input.inquiryId ? { inquiryId: input.inquiryId } : {}),
-    }),
-  });
 
 interface HarnessStreamEvent {
   type: 'meta' | 'delta' | 'done' | 'error';

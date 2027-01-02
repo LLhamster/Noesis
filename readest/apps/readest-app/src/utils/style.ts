@@ -237,6 +237,54 @@ const isLightCssColor = (value: string): boolean => {
   return false;
 };
 
+const DARK_NAMED_COLORS = new Set([
+  'black',
+  'dimgray',
+  'dimgrey',
+  'darkslategray',
+  'darkslategrey',
+  'midnightblue',
+  'navy',
+]);
+
+/** True for dark gray / near-black text (#111, #333, rgb(51,51,51), etc.) unreadable on dark themes. */
+const isDarkCssColor = (value: string): boolean => {
+  const v = value.trim().toLowerCase();
+  if (DARK_NAMED_COLORS.has(v)) return true;
+  const hex = v.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+  let r: number;
+  let g: number;
+  let b: number;
+  if (hex) {
+    const h = hex[1]!;
+    if (h.length === 4 || h.length === 8) {
+      const alpha = h.length === 4 ? parseInt(h[3]! + h[3]!, 16) : parseInt(h.slice(6, 8), 16);
+      if (alpha === 0) return false;
+    }
+    const expand =
+      h.length <= 4
+        ? h
+            .slice(0, 3)
+            .split('')
+            .map((c) => c + c)
+            .join('')
+        : h.slice(0, 6);
+    r = parseInt(expand.slice(0, 2), 16);
+    g = parseInt(expand.slice(2, 4), 16);
+    b = parseInt(expand.slice(4, 6), 16);
+  } else {
+    const rgb = v.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/);
+    if (!rgb?.[1] || !rgb[2] || !rgb[3]) return false;
+    if (rgb[4] != null && parseFloat(rgb[4]) === 0) return false;
+    r = parseInt(rgb[1], 10);
+    g = parseInt(rgb[2], 10);
+    b = parseInt(rgb[3], 10);
+  }
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+  return luminance < 0.22 || (luminance < 0.38 && chroma < 0.25);
+};
+
 const getDarkModeLightBackgroundOverrides = (bg: string) => `
     /* Callout boxes often use inline white/light backgrounds while html/body set dark fg. */
     *[style*="background-color: #fff"], *[style*="background-color:#fff"],
@@ -1586,17 +1634,33 @@ export const transformStylesheet = (
 
   const { isDarkMode, bg } = getThemeCode();
   if (isDarkMode) {
-    css = css.replace(ruleRegex, (match, selector, block) => {
-      const rewritten = block.replace(
-        /background(-color)?\s*:\s*([^;!}]+)(\s*!important)?(?=\s*[;!}])/gi,
-        (decl: string, _prop: string, value: string, important?: string) => {
-          const raw = value.trim().split(/\s+/)[0] ?? '';
-          if (!isLightCssColor(raw)) return decl;
-          return `background-color: ${bg}${important ?? ''}`;
-        },
-      );
-      return rewritten === block ? match : selector + rewritten;
-    });
+    const rewriteDarkModeBlock = (block: string): string =>
+      block
+        .replace(
+          /background(-color)?\s*:\s*([^;!}]+)(\s*!important)?(?=\s*[;!}]|$)/gi,
+          (decl: string, _prop: string, value: string, important?: string) => {
+            const raw = value.trim().split(/\s+/)[0] ?? '';
+            if (!isLightCssColor(raw)) return decl;
+            return `background-color: ${bg}${important ?? ''}`;
+          },
+        )
+        .replace(
+          /(^|[{;\s])color\s*:\s*([^;!}]+?)\s*(!important)?(?=\s*[;!}]|$)/gi,
+          (decl: string, prefix: string, value: string, important?: string) => {
+            const raw = value.trim();
+            if (!isDarkCssColor(raw)) return decl;
+            return `${prefix}color: var(--theme-fg-color)${important ? ` ${important}` : ''}`;
+          },
+        );
+
+    if (isInlineStyle) {
+      css = rewriteDarkModeBlock(css);
+    } else {
+      css = css.replace(ruleRegex, (match, selector, block) => {
+        const rewritten = rewriteDarkModeBlock(block);
+        return rewritten === block ? match : selector + rewritten;
+      });
+    }
   }
 
   return css;

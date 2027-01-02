@@ -25,19 +25,15 @@ import {
   type ListReadingAssistantBooksOptions,
   type RemoteBook,
 } from '@/services/readingAssistant/library';
-import { getLocalBookFilename, isSameBookTitleAndAuthor } from '@/utils/book';
+import { getLocalBookFilename } from '@/utils/book';
 import type { Book } from '@/types/book';
 import type { AppService } from '@/types/system';
 import type { FileSyncProvider } from '@/services/sync/file/provider';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
 import { useSettingsStore } from '@/store/settingsStore';
-import { useLibraryStore } from '@/store/libraryStore';
-import { buildBookFilePath, ancestorsOf } from '@/services/sync/file/layout';
-import { parseRemoteLibraryIndex, stripDeviceLocalFields } from '@/services/sync/file/wire';
-import { extractCloudBookCover, readCloudImportMetadata } from '@/services/readingAssistant/bookMetadata';
-import { createAppLocalStore } from '@/services/sync/file/appLocalStore';
+import { parseRemoteLibraryIndex } from '@/services/sync/file/wire';
+import { readCloudImportMetadata } from '@/services/readingAssistant/bookMetadata';
 import { partialMD5 } from '@/utils/md5';
-import env from '@/services/environment';
 import { createCloudReadingSession } from './cloudReadingSession';
 
 export const clearCloudBooksCache = (): void => {
@@ -525,100 +521,6 @@ export const openCloudBookOnline = async (
       updatedAt: Date.now(),
     },
   });
-};
-
-export const downloadCloudBookToLocal = async (source: CloudShelfBook): Promise<void> => {
-  const { file, check } = await readCloudBook(source);
-  const service = await env.getAppService();
-  const state = useLibraryStore.getState();
-  const library = state.libraryLoaded ? state.library : await service.loadLibraryBooks();
-  check();
-  const book = await service.importBook(file, [...library]);
-  if (!book) throw new Error('Could not import this book.');
-  if (typeof source.bookId === 'number') {
-    saveReadingAssistantBookId(book.hash, source.bookId);
-  }
-  await useLibraryStore.getState().updateBooks(env, [book]);
-};
-
-export const uploadLocalBookToCloud = async (book: Book): Promise<void> => {
-  if (book.format !== 'EPUB') throw new Error('Cloud import currently supports EPUB files only.');
-  const { provider, check, cache } = await connectedProvider();
-  if (!provider) throw new Error('Connect Google Drive to upload to cloud.');
-  const appService = await env.getAppService();
-  const store = createAppLocalStore({
-    appService,
-    envConfig: env,
-    settings: useSettingsStore.getState().settings,
-  });
-  const content = await store.loadBookFile(book);
-  check();
-  if (!content) throw new Error('Local book file not found.');
-  const file = new File([content.bytes], 'book.epub', { type: 'application/epub+zip' });
-  const hash = await partialMD5(file);
-  const cloudBook: Book = {
-    hash,
-    format: book.format,
-    title: book.title,
-    sourceTitle: book.sourceTitle,
-    author: book.author,
-    createdAt: book.createdAt,
-    updatedAt: Date.now(),
-  };
-  const previous = parseRemoteLibraryIndex(await provider.readText('/Readest/library.json'));
-  check();
-  const books = new Map(
-    (Array.isArray(previous?.books) ? previous.books : [])
-      .filter((b) => b && typeof b.hash === 'string')
-      .map((b) => [b.hash, b]),
-  );
-  const duplicate = [...books.values()].find(
-    (item) => !item.deletedAt && item.hash !== hash && isSameBookTitleAndAuthor(item, cloudBook),
-  );
-  if (duplicate) {
-    cache.expires = 0;
-    return;
-  }
-  const path = buildBookFilePath('/', cloudBook);
-  if (!(await provider.head(path))) {
-    check();
-    await provider.ensureDir(ancestorsOf(path));
-    check();
-    await provider.writeBinary(path, content.bytes, 'application/epub+zip');
-  }
-  check();
-  const cover = await store.loadBookCover(book);
-  const coverBytes = cover?.bytes ?? (await extractCloudBookCover(file));
-  if (coverBytes) {
-    check();
-    await provider.writeBinary(
-      path.slice(0, path.lastIndexOf('/')) + '/cover.png',
-      coverBytes,
-      'image/png',
-    );
-    void putCachedCloudCover(hash, new Blob([coverBytes], { type: 'image/png' }));
-  }
-  check();
-  books.set(hash, cloudBook);
-  const metadata = [...books.values()].map((item) => {
-    const copy = stripDeviceLocalFields(item);
-    delete copy.progress;
-    delete copy.readingStatus;
-    delete copy.readingStatusUpdatedAt;
-    return copy;
-  });
-  check();
-  await provider.writeText(
-    '/Readest/library.json',
-    JSON.stringify({
-      schemaVersion: 1,
-      books: metadata,
-      updatedAt: Date.now(),
-      uploadedHashes: [...new Set([...(previous?.uploadedHashes ?? []), hash])],
-    }),
-  );
-  check();
-  cache.expires = 0;
 };
 
 export const localShelfBooks = async (service: AppService, library: Book[]): Promise<Book[]> => {

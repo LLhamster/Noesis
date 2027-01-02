@@ -50,13 +50,10 @@ public class SecurityConfig {
                         // 公开接口
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         .requestMatchers("/api/books/**").permitAll()
-                        .requestMatchers("/api/mobile/books/**").permitAll()
                         .requestMatchers("/api/search/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/client/updates/**").permitAll()
                         .requestMatchers("/mcp", "/mcp/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        // 页面和静态资源
-                        .requestMatchers(HttpMethod.GET, "/", "/reader.html", "/static/**").permitAll()
                         // 管理员接口仅限 ADMIN 角色
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         // 其他请求需要登录

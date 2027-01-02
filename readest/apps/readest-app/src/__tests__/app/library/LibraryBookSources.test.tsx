@@ -4,7 +4,7 @@ vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 import LibraryBookSources from '@/app/library/components/LibraryBookSources';
 import type { Book } from '@/types/book';
 import { syncBooksToBackend } from '@/services/readingAssistant/bookSync';
-import { openCloudBookOnline, downloadCloudBookToLocal } from '@/services/cloudBooks';
+import { openCloudBookOnline } from '@/services/cloudBooks';
 import { eventDispatcher } from '@/utils/event';
 
 const state = vi.hoisted(() => ({
@@ -65,8 +65,6 @@ vi.mock('@/services/cloudBooks', () => ({
   getCachedCloudBookshelf: () => undefined,
   loadCloudBookCover: async () => null,
   openCloudBookOnline: vi.fn(),
-  downloadCloudBookToLocal: vi.fn(),
-  uploadLocalBookToCloud: vi.fn(),
 }));
 vi.mock('@/components/BookCover', () => ({ default: () => <div data-testid='cover' /> }));
 vi.mock('@/services/readingAssistant/bookSync', () => ({ syncBooksToBackend: vi.fn() }));
@@ -137,7 +135,6 @@ it('opens the cloud cover directly without homepage transfer or management contr
   render(<LibraryBookSources source='gdrive' {...props()} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Online title' }));
   await waitFor(() => expect(state.navigate).toHaveBeenCalledWith(expect.anything(), ['gdrive_a']));
-  expect(downloadCloudBookToLocal).not.toHaveBeenCalled();
   for (const name of [
     'Read online',
     'Download to local bookshelf',

@@ -24,6 +24,18 @@ vi.mock('@/context/EnvContext', () => ({
   }),
 }));
 
+vi.mock('@/context/AuthContext', () => ({
+  useAuth: () => ({
+    user: { id: '1' },
+    token: 'tok',
+    role: 'USER',
+    isAdmin: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
 vi.mock('@/store/deviceStore', () => ({
   useDeviceControlStore: () => ({
     acquireBackKeyInterception: mocks.acquireBackKeyInterception,
@@ -97,6 +109,8 @@ describe('PersonalShelfView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    sessionStorage.clear();
+    window.history.replaceState(null, '', '/library');
     useNoeStore.setState({ isPopoverOpen: false });
     usePersonalShelfStore.setState({
       folders: [],
@@ -164,8 +178,52 @@ describe('PersonalShelfView', () => {
     });
     await waitFor(() => {
       expect(usePersonalShelfStore.getState().activeFolderId).toBeNull();
+      expect(window.location.search).toBe('');
+      expect(sessionStorage.getItem('lastLibraryParams')).toBe('');
       expect(screen.getByText('本地上传书')).toBeTruthy();
     });
+  });
+
+  it('persists folder in URL and restores it when returning from reader', async () => {
+    const first = render(
+      <PersonalShelfView
+        localBooks={[localBook]}
+        onOpenLocalBook={vi.fn()}
+        onDeleteLocalBook={vi.fn().mockResolvedValue(true)}
+        onImportBooks={vi.fn()}
+        onGoToCloudLibrary={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(await screen.findByText('科幻精选'));
+    expect(await screen.findByText('三体')).toBeTruthy();
+    expect(window.location.search).toBe('?folder=1');
+    expect(sessionStorage.getItem('lastLibraryParams')).toBe('folder=1');
+
+    // Simulate leaving to /reader and returning with an empty in-memory store
+    first.unmount();
+    usePersonalShelfStore.setState({
+      folders: [],
+      cloudItems: [],
+      localBookFolders: {},
+      activeFolderId: null,
+      loaded: false,
+      syncing: false,
+      error: null,
+    });
+
+    render(
+      <PersonalShelfView
+        localBooks={[localBook]}
+        onOpenLocalBook={vi.fn()}
+        onDeleteLocalBook={vi.fn().mockResolvedValue(true)}
+        onImportBooks={vi.fn()}
+        onGoToCloudLibrary={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('三体')).toBeTruthy();
+    expect(usePersonalShelfStore.getState().activeFolderId).toBe(1);
   });
 
   it('creates a folder and moves a local book into it', async () => {

@@ -1,11 +1,9 @@
 import { getReadingFileHash } from '@/services/cloudReadingSession';
-import env from '@/services/environment';
 import { buildGoogleDriveProvider } from '@/services/sync/providers/gdrive/buildGoogleDriveProvider';
 import { ancestorsOf, buildBookFilePath } from '@/services/sync/file/layout';
 import type { FileSyncProvider } from '@/services/sync/file/provider';
 import { partialMD5 } from '@/utils/md5';
-import { eventDispatcher } from '@/utils/event';
-import { extractCloudBookCover, extractCloudBookSections, readCloudImportMetadata } from './bookMetadata';
+import { extractCloudBookCover, readCloudImportMetadata } from './bookMetadata';
 import {
   fetchWithReadingAssistantAuth,
   getReadingAssistantSession,
@@ -56,24 +54,6 @@ export interface RemoteBookPage {
 }
 
 const BOOK_MAP_KEY = 'readest-reading-assistant-books';
-const STORAGE_TARGET_KEY = 'readest-reading-assistant-storage-target';
-
-export const getReadingAssistantStorageTarget = (): BookStorageTarget => {
-  try {
-    const raw = localStorage.getItem(STORAGE_TARGET_KEY);
-    return raw === 'gdrive' ? 'gdrive' : 'local';
-  } catch {
-    return 'local';
-  }
-};
-
-export const setReadingAssistantStorageTarget = (target: BookStorageTarget): void => {
-  try {
-    localStorage.setItem(STORAGE_TARGET_KEY, target);
-  } catch {
-    // Ignore storage write errors in restricted web views.
-  }
-};
 
 export const saveReadingAssistantBookId = (hash: string, bookId: number): void => {
   const session = getReadingAssistantSession();
@@ -362,11 +342,6 @@ export const updateReadingAssistantBookCategory = async (
   await request(`/api/client/books/${bookId}/category`, { categoryId }, undefined, 'PATCH');
 };
 
-export const syncBackendCloudCatalog = async (): Promise<void> => {
-  if (getReadingAssistantSession()?.role !== 'ADMIN') return;
-  await request('/api/client/books/cloud/sync', {});
-};
-
 export const fetchBackendBookCover = async (bookId: number): Promise<Blob | null> => {
   if (!getReadingAssistantSession()) return null;
   const response = await fetchWithReadingAssistantAuth(`/api/client/books/${bookId}/cover`, {
@@ -396,52 +371,6 @@ export const downloadBackendBookFile = async (
   });
 };
 
-export const downloadReadingAssistantBook = async (
-  book: RemoteBook,
-  signal?: AbortSignal,
-): Promise<File> => {
-  const name = `${book.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_') || `book-${book.id}`}.${book.format}`;
-  if (book.cloudDrivePath && getReadingAssistantSession()?.role !== 'ADMIN') {
-    const provider = await buildGoogleDriveProvider();
-    const bytes = await provider?.readBinary(book.cloudDrivePath);
-    if (!bytes) throw new ReadingAssistantError('Could not find this book in Google Drive.');
-    return new File([bytes], name, { type: 'application/epub+zip' });
-  }
-  return downloadBackendBookFile(book.id, name, book.format, signal);
-};
-
-export const uploadBookFileToGoogleDrive = async (file: File): Promise<string> => {
-  const provider = await buildGoogleDriveProvider();
-  if (!provider) {
-    throw new ReadingAssistantError(
-      'Connect Google Drive in Cloud Sync settings before uploading to cloud.',
-    );
-  }
-  const hash = await partialMD5(file);
-  const dirPath = `/Readest/books/${hash}`;
-  await provider.ensureDir(['/Readest', '/Readest/books', dirPath]);
-  const remotePath = `${dirPath}/${file.name}`;
-  const bytes = await file.arrayBuffer();
-  await provider.writeBinary(remotePath, bytes);
-  return remotePath;
-};
-
-const publishToReadestLibrary = async (file: File): Promise<void> => {
-  if (!eventDispatcher.hasListeners('import-book-files')) {
-    const { useLibraryStore } = await import('@/store/libraryStore');
-    const service = await env.getAppService();
-    const state = useLibraryStore.getState();
-    const books = state.libraryLoaded ? state.library : await service.loadLibraryBooks();
-    const book = await service.importBook(file, [...books]);
-    if (!book) throw new ReadingAssistantError('Could not import this book.');
-    await useLibraryStore.getState().updateBooks(env, [book]);
-    return;
-  }
-  const request: { files: { file: File }[]; importedCount?: number } = { files: [{ file }] };
-  await eventDispatcher.dispatch('import-book-files', request);
-  if (!request.importedCount) throw new ReadingAssistantError('Could not import this book.');
-};
-
 const ensureSyncedEpub = async (
   provider: FileSyncProvider,
   file: File,
@@ -463,34 +392,6 @@ const ensureSyncedEpub = async (
     }
   }
   return { path, hash };
-};
-
-export const importReadingAssistantBook = async (
-  book: RemoteBook,
-  _target: BookStorageTarget = getReadingAssistantStorageTarget(),
-): Promise<void> => {
-  const file = await downloadReadingAssistantBook(book);
-  const legacyImportId = book.cloudDrivePath?.match(
-    /^\/Readest\/noesis\/([\da-f-]{36})\.epub$/i,
-  )?.[1];
-  if (legacyImportId && book.author) {
-    const provider = await buildGoogleDriveProvider();
-    if (!provider) throw new ReadingAssistantError('Connect Google Drive before importing.');
-    const metadata = await readCloudImportMetadata(file);
-    const { path } = await ensureSyncedEpub(
-      provider,
-      file,
-      metadata.title,
-      await file.arrayBuffer(),
-    );
-    await importResponse(`/api/client/books/imports/${legacyImportId}/complete`, {
-      title: book.title,
-      author: book.author,
-      cloudDrivePath: path,
-    });
-  }
-  await publishToReadestLibrary(file);
-  await rememberReadingAssistantBook(book, file);
 };
 
 const importResponse = async (path: string, body: object) => {
@@ -545,16 +446,4 @@ export const importBookToCloud = async (file: File) => {
   saveReadingAssistantBookId(hash, completed['bookId']);
   localStorage.removeItem(retryKey);
   return 'imported';
-};
-
-export const prepareCloudBookIndex = async (book: RemoteBook): Promise<void> => {
-  if (!book.cloudDrivePath || book.indexReady) return;
-  const file = await downloadReadingAssistantBook(book);
-  const sections = await extractCloudBookSections(file);
-  if (sections.length === 0)
-    throw new ReadingAssistantError('This EPUB contains no searchable text.');
-  const result = await importResponse(`/api/client/books/${book.id}/index`, { sections });
-  if (result['indexReady'] !== true) {
-    throw new ReadingAssistantError('Could not prepare the AI reading index.');
-  }
 };

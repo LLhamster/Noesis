@@ -230,8 +230,10 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     setBookSource(nextSource);
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    if (nextSource === 'gdrive' || nextSource === 'thought') params.set('source', nextSource);
-    else {
+    if (nextSource === 'gdrive' || nextSource === 'thought') {
+      params.set('source', nextSource);
+      params.delete('folder');
+    } else {
       params.delete('source');
       params.delete('category');
     }

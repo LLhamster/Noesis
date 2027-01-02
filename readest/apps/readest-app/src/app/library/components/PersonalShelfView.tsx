@@ -17,6 +17,7 @@ import {
 
 import BookCover from '@/components/BookCover';
 import { useNoeStore } from '@/components/companion/noeStore';
+import { useAuth } from '@/context/AuthContext';
 import { useEnv } from '@/context/EnvContext';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useKeyDownActions } from '@/hooks/useKeyDownActions';
@@ -42,6 +43,27 @@ interface PersonalShelfViewProps {
 type MoveTarget =
   | { kind: 'local'; book: Book; currentFolderId: number | null }
   | { kind: 'cloud'; item: PersonalShelfItem; currentFolderId: number | null };
+
+const readFolderIdFromUrl = (): number | null => {
+  if (typeof window === 'undefined') return null;
+  const raw = new URLSearchParams(window.location.search).get('folder');
+  if (!raw) return null;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed !== 0 ? parsed : null;
+};
+
+const writeFolderIdToUrl = (folderId: number | null): void => {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams(window.location.search);
+  if (folderId !== null) {
+    params.set('folder', String(folderId));
+  } else {
+    params.delete('folder');
+  }
+  const value = params.toString();
+  window.history.replaceState(null, '', value ? `?${value}` : window.location.pathname);
+  sessionStorage.setItem('lastLibraryParams', value);
+};
 
 const CloudShelfItemCard: React.FC<{
   item: PersonalShelfItem;
@@ -203,6 +225,7 @@ export const PersonalShelfView: React.FC<PersonalShelfViewProps> = ({
   onGoToCloudLibrary,
 }) => {
   const router = useAppRouter();
+  const { user } = useAuth();
   const { appService } = useEnv();
 
   const folders = usePersonalShelfStore((s) => s.folders);
@@ -234,10 +257,33 @@ export const PersonalShelfView: React.FC<PersonalShelfViewProps> = ({
 
   const prevLocalHashesRef = useRef<Set<string>>(new Set(localBooks.map((b) => b.hash)));
   const uploadAnchorRef = useRef<HTMLButtonElement | null>(null);
+  const restoredFromUrlRef = useRef(false);
 
+  const selectFolder = useCallback(
+    (folderId: number | null) => {
+      setActiveFolderId(folderId);
+      writeFolderIdToUrl(folderId);
+    },
+    [setActiveFolderId],
+  );
+
+  // Restore the active folder from URL on mount (e.g. mobile swipe-back or
+  // reader close returning to /library?folder=<id>), and sync on server load.
   useEffect(() => {
+    const urlFolderId = readFolderIdFromUrl();
+    setActiveFolderId(urlFolderId);
+    restoredFromUrlRef.current = true;
     void syncFromServer();
-  }, [syncFromServer]);
+  }, [setActiveFolderId, syncFromServer, user?.id]);
+
+  // If the active folder was cleared (e.g. deleted remotely during sync), keep
+  // URL and lastLibraryParams aligned so a later back navigation stays at root.
+  useEffect(() => {
+    if (!restoredFromUrlRef.current) return;
+    if (activeFolderId === null && readFolderIdFromUrl() !== null) {
+      writeFolderIdToUrl(null);
+    }
+  }, [activeFolderId]);
 
   // If user imports new local book(s) while inside a folder, place them into that folder automatically.
   useEffect(() => {
@@ -260,7 +306,7 @@ export const PersonalShelfView: React.FC<PersonalShelfViewProps> = ({
       if (folderDialog) {
         setFolderDialog(null);
       } else if (activeFolderId !== null) {
-        setActiveFolderId(null);
+        selectFolder(null);
       }
     },
     enabled:
@@ -422,7 +468,7 @@ export const PersonalShelfView: React.FC<PersonalShelfViewProps> = ({
             <div className='flex min-w-0 items-center gap-2'>
               <button
                 type='button'
-                onClick={() => setActiveFolderId(null)}
+                onClick={() => selectFolder(null)}
                 aria-label='返回个人书架'
                 className='eink-bordered btn btn-ghost btn-sm h-9 min-h-9 gap-1 px-2.5'
               >
@@ -542,7 +588,7 @@ export const PersonalShelfView: React.FC<PersonalShelfViewProps> = ({
                       >
                         <button
                           type='button'
-                          onClick={() => setActiveFolderId(folder.id)}
+                          onClick={() => selectFolder(folder.id)}
                           className='flex min-w-0 items-start gap-2.5 text-left'
                         >
                           <MdFolder size={22} className='text-base-content/75 mt-0.5 shrink-0' />
